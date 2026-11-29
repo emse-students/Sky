@@ -1909,8 +1909,14 @@ function pairKey(a: string, b: string): string {
  * `ignored_merge_pairs` rows, and SQLite's `total_changes()` counts every row any statement on
  * this handle inserted, updated or deleted - so the cache is valid exactly while that counter has
  * not moved, and the first write (a merge, an import through a reopened handle, an ignored pair, a
- * new star) makes the next call recompute. Session and pending-link writes (login, logout, expiry
- * sweeps) are the one exception: they are taken out of the count, see `suggestionInputsVersion`.
+ * new star) makes the next call recompute. Session and pending-link writes (the session row of a
+ * login, logout, the expiry sweeps) are the one exception: they are taken out of the count, see
+ * `suggestionInputsVersion`, and no longer cost a rescan. A login that links or updates a person
+ * still costs ONE rescan: its `UPDATE people ... last_login` is deliberately not wrapped (a safe
+ * over-invalidation, the same statement can change a name or a formation).
+ *
+ * `total_changes()` is PER CONNECTION: the cache is exact only because a single process writes
+ * `sky.db` through this one handle. A second instance or an external writer would go unseen.
  */
 export function getMergeSuggestions(limit = 100): MergeSuggestion[] {
   const database = getDatabase();
@@ -1935,8 +1941,9 @@ let mergeSuggestionsCache: {
 } | null = null;
 
 /**
- * What the scan has done, for the tests that pin its two promises: the cache exists (`recomputes`
- * moves only when a call really scanned) and the scan is bounded (`pairsVisited` of the last scan).
+ * TEST INSTRUMENTATION, read by nothing in production. It lets the tests pin the scan's two promises:
+ * the cache exists (`recomputes`, cumulative, moves only when a call really scanned) and the scan is
+ * bounded (`pairsVisited`, PER SCAN: the last scan's count, overwritten by the next, not cumulative).
  */
 export const mergeSuggestionsStats = { recomputes: 0, pairsVisited: 0 };
 
@@ -1966,17 +1973,25 @@ function suggestionInputsVersion(database: Database): number {
 /**
  * Runs ONE write to a table the merge suggestions do not read (`sessions`, `pending_links`:
  * login, logout and the expiry sweeps fire on every sign-in) and keeps its changes out of the
- * cache key, so a login does not cost the admin a rescan.
+ * cache key, so they do not cost the admin a rescan.
+ *
+ * CONTRACT. `write` is ONE synchronous statement on `database` - nothing else may run inside it,
+ * or its changes would be hidden from the key too - and it must NEVER touch `people` or
+ * `ignored_merge_pairs`: a wrapped write to an input would leave a stale list in the cache. The
+ * delta is counted in a `finally`, so a statement that throws after changing rows is still excluded
+ * rather than misread as an input change.
  */
 function runOutsideSuggestionInputs<T>(database: Database, write: () => T): T {
   const before = totalChanges(database);
-  const result = write();
-  const delta = totalChanges(database) - before;
-  if (outsideChanges?.handle !== database) {
-    outsideChanges = { handle: database, count: 0 };
+  try {
+    return write();
+  } finally {
+    const delta = totalChanges(database) - before;
+    if (outsideChanges?.handle !== database) {
+      outsideChanges = { handle: database, count: 0 };
+    }
+    outsideChanges.count += delta;
   }
-  outsideChanges.count += delta;
-  return result;
 }
 
 /** Every qualifying pair, sorted closest first: the uncached scan behind `getMergeSuggestions`. */
