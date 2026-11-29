@@ -81,6 +81,9 @@ CREATE TABLE IF NOT EXISTS relationships (
 CREATE INDEX IF NOT EXISTS idx_relationships_source ON relationships(source_id);
 CREATE INDEX IF NOT EXISTS idx_relationships_target ON relationships(target_id);
 CREATE INDEX IF NOT EXISTS idx_relationships_type ON relationships(type);
+-- One link per pair of fiches, whatever its type (the rule addParrainage keeps with edgeExists).
+-- An existing database gets it from ensureOneLinkPerPair (database.ts) once it holds no such pair.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_relationships_pair ON relationships(source_id, target_id);
 
 -- ============================================
 -- ASSOCIATIONS TABLE

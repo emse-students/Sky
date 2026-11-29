@@ -10,6 +10,7 @@
     selectedPersonId,
     focusDepth,
     directLinks,
+    relationKey,
     filteredGraph,
     profileReopenRequests,
     selectStar,
@@ -664,7 +665,7 @@
             {#if group.rels.length}
               <h3>{group.title}</h3>
               <ul class="link-list">
-                {#each group.rels as rel (rel[group.end])}
+                {#each group.rels as rel (relationKey(rel))}
                   {@const other = peopleMap.get(rel[group.end])}
                   {#if other}
                     <li>

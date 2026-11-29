@@ -79,7 +79,12 @@ account. Three operations rearrange links:
 - **Merge (admin)** - `mergePeople(sourceId, targetId)`. Collapses two records
   into one, keeping the godparent links. A record linked to an account always
   survives (one star = one person), so two linked accounts cannot be merged
-  (`/api/admin/merge` returns an error). Duplicate-detection to suggest merges is
+  (`/api/admin/merge` returns an error). A sign-in under a NEW subject whose name (accent- and
+  case-insensitive) and promo match an already LINKED fiche still creates its own fiche - the
+  subject is the identity, a linked fiche is never claimed by name - but logs a `[Login] ... an admin
+  merge is owed` warning; such a pair needs the stale fiche unlinked before an admin can merge it.
+  A name edited in MiConnect under the SAME subject only renames the linked fiche
+  (`refreshPersonIdentity`, `tests/login.bun.ts`). Duplicate-detection to suggest merges is
   covered in [godparent-graph.md](godparent-graph.md).
 
 ## The Alumni merge (Canari D52-D54)

@@ -145,6 +145,8 @@
   "admin_import_confirm": "Replace the current database with this file? A backup is taken first, but the operation overwrites the live data.",
   "admin_import_done": "Database imported. Reloading…",
   "admin_import_failed": "Import failed.",
+  "admin_import_refused_invalid": "Import refused: the file is not a Sky database the app can serve (wrong schema, or a link recorded twice). Nothing was changed.",
+  "admin_import_refused_wal": "Import refused: a write-ahead log (sky.db-wal) sits beside the live database, so another process still holds it. Nothing was changed; restart Sky, then import again.",
   "admin_people_page_title": "User management - Admin",
   "admin_people_heading": "User management",
   "admin_people_new": "New",

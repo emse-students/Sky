@@ -72,6 +72,17 @@ export function directLinks(personId: string | null, relations: readonly Relatio
 }
 
 /**
+ * The identity of a link: `(id1, id2, type)`, the `UNIQUE(source_id, target_id, type)` of the
+ * `relationships` table. The other end alone is NOT one: a merge of two fiches of the same person
+ * can leave one godparent holding both a parrainage and an adoption towards the survivor, two
+ * distinct rows a keyed `{#each}` would see as one key (`each_key_duplicate`, which aborts the
+ * whole sheet).
+ */
+export function relationKey(rel: Relation): string {
+  return `${rel.id1}\u0000${rel.id2}\u0000${rel.type}`;
+}
+
+/**
  * Return a positions map covering EVERY person: server positions are kept as-is,
  * and any person without one is placed deterministically on an outer ring
  * (angle + radius derived from a hash of the id). This guarantees the whole

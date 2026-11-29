@@ -62,18 +62,34 @@ export class MergePersonNotFoundError extends Error {
   }
 }
 
+/** The production database file is missing: refusing to create an empty one in its place. */
+export class MissingDatabaseError extends Error {
+  constructor(dbPath: string) {
+    super(`${dbPath} is missing; refusing to create an empty database in production`);
+    this.name = 'MissingDatabaseError';
+  }
+}
+
 /**
  * Drop the process-wide handle so the next `getDatabase()` reopens the file.
  *
  * Needed by the admin import, which REPLACES `sky.db` on disk: an open handle
  * keeps pointing at the old inode, so every later query would answer from the
  * database the admin just replaced, with nothing to show for it.
+ *
+ * `close(true)`, not `close()`: the default is SQLite's DEFERRED close, which keeps the file open
+ * for as long as a cached prepared statement lives - every `prepare` here caches one - so the
+ * "closed" handle still held the old file (on Windows the import's rename failed with EBUSY on it).
  */
 export function closeDatabase(): void {
   if (db) {
     console.debug('[Database] Closing the handle on', DB_PATH);
-    db.close();
-    db = null;
+    try {
+      db.close(true);
+    } finally {
+      // Even a close that throws leaves no dead handle for the next call to reuse.
+      db = null;
+    }
   }
 }
 
@@ -85,38 +101,107 @@ export function getDatabase(): Database {
       fs.mkdirSync(dbDir, { recursive: true });
     }
 
-    db = new Database(DB_PATH);
-    db.exec('PRAGMA foreign_keys = ON');
+    // In production the database is created by `scripts/init-db.js`, which the container runs
+    // before the server (Dockerfile CMD, `start:prod`): a file missing HERE was lost, and opening
+    // would create an EMPTY database and serve an empty site. Development and tests create it.
+    if (process.env.NODE_ENV === 'production' && !fs.existsSync(DB_PATH)) {
+      const missing = new MissingDatabaseError(DB_PATH);
+      console.error(`[Database] ${missing.message}`);
+      throw missing;
+    }
 
-    // Initialize schema if needed
-    initializeSchema(db);
+    // The handle is published only once every step below has run: a step that throws must not
+    // leave a half-initialised handle that every later call would reuse as if it were ready.
+    const opened = new Database(DB_PATH);
+    try {
+      opened.exec('PRAGMA foreign_keys = ON');
+      // Sky runs the rollback journal, never WAL: a file that arrived in WAL mode (an old import)
+      // would keep a `-wal` beside the live file while open, and the import's swap refuses one.
+      opened.exec('PRAGMA journal_mode = DELETE');
 
-    // Merge suggestions the admin chose to ignore (canonical a_id < b_id).
-    // Created lazily here so no separate migration is required.
-    db.exec(
-      `CREATE TABLE IF NOT EXISTS ignored_merge_pairs (
-         a_id TEXT NOT NULL,
-         b_id TEXT NOT NULL,
-         PRIMARY KEY (a_id, b_id)
-       )`
-    );
+      // Initialize schema if needed
+      initializeSchema(opened);
 
-    // Who merged which fiche into which, and when: the removed fiche is gone after a merge, so
-    // this row is the only record that it existed and of the admin who decided. Created lazily
-    // like the table above. Ids only - no name outlives the fiche it belonged to.
-    db.exec(
-      `CREATE TABLE IF NOT EXISTS merge_log (
-         id INTEGER PRIMARY KEY,
-         merged_by TEXT NOT NULL,
-         removed_id TEXT NOT NULL,
-         kept_id TEXT NOT NULL,
-         merged_at TEXT NOT NULL DEFAULT (datetime('now'))
-       )`
-    );
+      // Merge suggestions the admin chose to ignore (canonical a_id < b_id).
+      // Created lazily here so no separate migration is required.
+      opened.exec(
+        `CREATE TABLE IF NOT EXISTS ignored_merge_pairs (
+           a_id TEXT NOT NULL,
+           b_id TEXT NOT NULL,
+           PRIMARY KEY (a_id, b_id)
+         )`
+      );
 
-    markHandoffSessions(db);
+      // Who merged which fiche into which, and when: the removed fiche is gone after a merge, so
+      // this row is the only record that it existed and of the admin who decided. Created lazily
+      // like the table above. Ids only - no name outlives the fiche it belonged to.
+      opened.exec(
+        `CREATE TABLE IF NOT EXISTS merge_log (
+           id INTEGER PRIMARY KEY,
+           merged_by TEXT NOT NULL,
+           removed_id TEXT NOT NULL,
+           kept_id TEXT NOT NULL,
+           merged_at TEXT NOT NULL DEFAULT (datetime('now'))
+         )`
+      );
+
+      markHandoffSessions(opened);
+      ensureOneLinkPerPair(opened);
+    } catch (error) {
+      console.error(
+        '[Database] Opening failed; the handle is closed, the next call retries:',
+        error
+      );
+      opened.close(true);
+      throw error;
+    }
+    db = opened;
   }
   return db;
+}
+
+/** The unique index that makes "one link per (source, target) pair, whatever its type" structural. */
+export const RELATIONSHIP_PAIR_INDEX = 'idx_relationships_pair';
+
+/**
+ * The rule `addParrainage` keeps (`edgeExists`) - one link per pair of fiches, of ANY type - made
+ * a constraint on a database made before it: `UNIQUE(source_id, target_id, type)` let a parrainage
+ * and an adoption join the same two fiches, and the person sheet threw `each_key_duplicate` on such
+ * a pair (2026-11-29). Additive and idempotent like the migrations above; `schema.sql` carries the
+ * index for a new database.
+ *
+ * A database that still holds such a pair cannot take the index. Creating it would throw and take
+ * the whole app down for one bad row, so the index waits: each pair is logged as an error naming
+ * its link rows and types (row ids, never a fiche id - that is a name slug or a subject), and the
+ * next start retries once the rows are repaired. `check-db-integrity.js` refuses such a file at
+ * import.
+ *
+ * @returns true when the index is in place
+ */
+export function ensureOneLinkPerPair(database: Database): boolean {
+  const present = database
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?")
+    .get(RELATIONSHIP_PAIR_INDEX);
+  if (present) return true;
+  const pairs = database
+    .prepare(
+      `SELECT group_concat(id) AS ids, group_concat(type) AS types FROM relationships
+       GROUP BY source_id, target_id HAVING COUNT(*) > 1`
+    )
+    .all() as { ids: string; types: string }[];
+  if (pairs.length > 0) {
+    for (const pair of pairs) {
+      console.error(
+        `[Database] relationships rows ${pair.ids} (${pair.types}) link the same two fiches: ${RELATIONSHIP_PAIR_INDEX} not created until one is removed`
+      );
+    }
+    return false;
+  }
+  database.exec(
+    `CREATE UNIQUE INDEX IF NOT EXISTS ${RELATIONSHIP_PAIR_INDEX} ON relationships(source_id, target_id)`
+  );
+  console.log(`[Database] ${RELATIONSHIP_PAIR_INDEX} created`);
+  return true;
 }
 
 /**
@@ -309,6 +394,68 @@ export function deletePerson(id: string): boolean {
   return result.changes > 0;
 }
 
+/** Which of two links on one pair a merge keeps: the official parrainage outranks an adoption. */
+const LINK_RANK: Record<string, number> = { parrainage: 2, adoption: 1 };
+
+/**
+ * The link-moving half of {@link mergePeople}, inside its transaction. Decides from the rows, never
+ * from a constraint violation: the `UNIQUE(source_id, target_id, type)` of the table is weaker than
+ * the one-link-per-pair rule, so catching its error let a second link of another type through.
+ *
+ * When a moved link lands on a pair that already holds one (the survivor's, or an earlier row of the
+ * removed fiche - a legacy double), ONE survives, by an explicit rule rather than by whichever row
+ * came first: the parrainage outranks the adoption, whichever fiche held it; at equal rank the row
+ * already there (the survivor's) stays. Rows are read in `id` order, so the outcome is the same on
+ * every run. A link between the two fiches would become a self-link and goes.
+ */
+function moveLinksOnMerge(database: Database, sourceId: string, targetId: string): void {
+  const links = database
+    .prepare(
+      'SELECT id, source_id, target_id, type FROM relationships WHERE source_id = ? OR target_id = ? ORDER BY id'
+    )
+    .all(sourceId, sourceId) as {
+    id: number;
+    source_id: string;
+    target_id: string;
+    type: string;
+  }[];
+  const heldOn = database.prepare(
+    'SELECT id, type FROM relationships WHERE source_id = ? AND target_id = ? AND id != ?'
+  );
+  const move = database.prepare(
+    'UPDATE relationships SET source_id = ?, target_id = ? WHERE id = ?'
+  );
+  const drop = database.prepare('DELETE FROM relationships WHERE id = ?');
+  const rank = (type: string): number => LINK_RANK[type] ?? 0;
+  for (const link of links) {
+    const from = link.source_id === sourceId ? targetId : link.source_id;
+    const to = link.target_id === sourceId ? targetId : link.target_id;
+    if (from === to) {
+      console.warn(
+        `[Database] Merge dropped a ${link.type} link between the two fiches (a self-loop otherwise)`
+      );
+      drop.run(link.id);
+      continue;
+    }
+    const held = heldOn.get(from, to, link.id) as { id: number; type: string } | null;
+    const direction = link.target_id === sourceId ? 'incoming' : 'outgoing';
+    if (held && rank(link.type) > rank(held.type)) {
+      console.warn(
+        `[Database] Merge dropped a duplicate ${direction} ${held.type} link: row ${link.id} (${link.type}) outranks row ${held.id} (${held.type}) on that pair`
+      );
+      drop.run(held.id);
+      move.run(from, to, link.id);
+    } else if (held) {
+      console.warn(
+        `[Database] Merge dropped a duplicate ${direction} ${link.type} link: row ${held.id} (${held.type}) holds that pair over row ${link.id} (${link.type})`
+      );
+      drop.run(link.id);
+    } else {
+      move.run(from, to, link.id);
+    }
+  }
+}
+
 /**
  * Merge `sourceId` into `targetId`: move every relation and club row onto
  * the survivor, then delete the source. When `survivorIdentity` is given, the
@@ -335,56 +482,13 @@ export function mergePeople(
       throw new MergePersonNotFoundError(targetId);
     }
 
-    // 0. A link BETWEEN the two fiches would become a self-loop once both ends are the survivor:
-    // it describes nothing left in the graph, so it goes.
-    const between = database
-      .prepare(
-        'DELETE FROM relationships WHERE (source_id = ? AND target_id = ?) OR (source_id = ? AND target_id = ?)'
-      )
-      .run(sourceId, targetId, targetId, sourceId);
-    if (between.changes > 0) {
-      console.warn(
-        `[Database] Merge dropped ${between.changes} link(s) between the two fiches (a self-loop otherwise)`
-      );
-    }
-
-    // 1. Move relationships requests (target_id = sourceId)
-    // I am the TARGET (fillot), so these are my Parrains.
-    const incoming = database
-      .prepare('SELECT id, source_id, type FROM relationships WHERE target_id = ?')
-      .all(sourceId) as { id: number; source_id: string; type: string }[];
-
-    for (const rel of incoming) {
-      try {
-        database
-          .prepare('UPDATE relationships SET target_id = ? WHERE id = ?')
-          .run(targetId, rel.id);
-      } catch (e) {
-        // The survivor already has this very link (UNIQUE(source_id, target_id, type)): the
-        // source's copy goes. Any other failure is not a duplicate and rolls the merge back.
-        if (!isUniqueViolation(e)) throw e;
-        console.warn(`[Database] Merge dropped a duplicate incoming ${rel.type} link`);
-        database.prepare('DELETE FROM relationships WHERE id = ?').run(rel.id);
-      }
-    }
-
-    // 2. Move relationships source (source_id = sourceId)
-    // I am the SOURCE (parrain), so these are my Fillots.
-    const outgoing = database
-      .prepare('SELECT id, target_id, type FROM relationships WHERE source_id = ?')
-      .all(sourceId) as { id: number; target_id: string; type: string }[];
-
-    for (const rel of outgoing) {
-      try {
-        database
-          .prepare('UPDATE relationships SET source_id = ? WHERE id = ?')
-          .run(targetId, rel.id);
-      } catch (e) {
-        if (!isUniqueViolation(e)) throw e;
-        console.warn(`[Database] Merge dropped a duplicate outgoing ${rel.type} link`);
-        database.prepare('DELETE FROM relationships WHERE id = ?').run(rel.id);
-      }
-    }
+    // 1-2. Move every link of the removed fiche onto the survivor. A link the survivor ALREADY
+    // holds with the same person - of ANY type, the invariant `addParrainage` enforces with
+    // `edgeExists` - is dropped rather than moved: two fiches of one person are often linked to the
+    // same godparent once each, and a parrainage moved next to an existing adoption would leave the
+    // pair twice in the graph (the person sheet threw `each_key_duplicate` on such a pair). A link
+    // between the two fiches themselves would become a self-link and is dropped too.
+    moveLinksOnMerge(database, sourceId, targetId);
 
     // 2b. Move the source's club rows: `associations` cascades on the person's deletion, so a
     // merge that did not move them lost them (D53 of Canari's alumni merge). `associations` has no
@@ -436,12 +540,6 @@ export function mergePeople(
         );
     }
   })();
-}
-
-/** A SQLite UNIQUE (or PRIMARY KEY) violation, by its code - never by its message. */
-function isUniqueViolation(e: unknown): boolean {
-  const code = (e as { code?: unknown } | null)?.code;
-  return code === 'SQLITE_CONSTRAINT_UNIQUE' || code === 'SQLITE_CONSTRAINT_PRIMARYKEY';
 }
 
 /**
@@ -952,6 +1050,18 @@ export function resolveLogin(identity: OidcIdentity): LoginResolution {
     return { kind: 'choice', candidates: fuzzy };
   }
 
+  // A LINKED fiche of the same person (name accent- and case-insensitive, same promo) under another
+  // sub is never claimed - the sub is the identity - but the new fiche is a duplicate of it, and only
+  // an admin merge can tell which survives. Said here, where it is born, not found by hand later.
+  const linkedNamesakes = findPeopleByName(identity.lastName, identity.firstName).filter(
+    (c) => c.linked && promoMatches(c.level, identity.level)
+  );
+  if (linkedNamesakes.length > 0) {
+    console.warn(
+      `[Login] a new fiche duplicates ${linkedNamesakes.length} linked fiche(s) of the same name and promo: an admin merge is owed`
+    );
+  }
+
   return {
     kind: 'linked',
     personId: createAuthedPerson(identity),
@@ -1447,23 +1557,35 @@ export function getAllRelationships(): JsonRelation[] {
 }
 
 /**
- * Raw insert, NO rule check. No route uses it (links go through `addParrainage`); kept as the
- * low-level primitive for tooling.
+ * The tooling primitive for a bulk load of links: no promo, cap or cycle check (an import replays
+ * history the rules did not exist for), but the one-link-per-pair rule `addParrainage` keeps
+ * (`edgeExists`) holds here too. A link whose pair already exists, in ANY type, is skipped with a
+ * warn naming the link that holds the pair and both types; a self-link is skipped the same way. A
+ * bulk import on 2026-09-27 wrote a parrainage next to an adoption of the same pair, and the
+ * person sheet threw `each_key_duplicate` on it. No route uses it: links go through `addParrainage`.
+ *
+ * @returns true when the link was written
  */
 export function createRelationship(relationship: JsonRelation): boolean {
-  const database = getDatabase();
-  const stmt = database.prepare(`
-		INSERT INTO relationships (source_id, target_id, type)
-		VALUES (?, ?, ?)
-	`);
-
-  try {
-    stmt.run(relationship.source, relationship.target, relationship.type);
-    return true;
-  } catch (error) {
-    console.error('Create relationship error:', error);
+  const { source, target, type } = relationship;
+  if (source === target) {
+    console.warn(`[Database] createRelationship skips a ${type} self-link`);
     return false;
   }
+  const database = getDatabase();
+  const held = database
+    .prepare('SELECT id, type FROM relationships WHERE source_id = ? AND target_id = ?')
+    .get(source, target) as { id: number; type: string } | null;
+  if (held) {
+    console.warn(
+      `[Database] createRelationship skips a ${type} link: relationships row ${held.id} (${held.type}) already links that pair`
+    );
+    return false;
+  }
+  database
+    .prepare('INSERT INTO relationships (source_id, target_id, type) VALUES (?, ?, ?)')
+    .run(source, target, type);
+  return true;
 }
 
 export function deleteRelationship(source: string, target: string, type?: string): boolean {

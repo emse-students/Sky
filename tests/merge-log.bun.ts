@@ -125,3 +125,90 @@ describe('a merge and its record', () => {
     expect(fichesIds()).toEqual(['admin', 'kept', 'removed']);
   });
 });
+
+describe('a merge and the links it moves', () => {
+  /** Every link, as `source>target:type`, in insertion order. */
+  function links(): string[] {
+    const rows = database
+      .getDatabase()
+      .prepare('SELECT source_id, target_id, type FROM relationships ORDER BY id')
+      .all() as Array<{ source_id: string; target_id: string; type: string }>;
+    return rows.map((r) => `${r.source_id}>${r.target_id}:${r.type}`);
+  }
+
+  function link(source: string, target: string, type: string): void {
+    database
+      .getDatabase()
+      .prepare('INSERT INTO relationships (source_id, target_id, type) VALUES (?, ?, ?)')
+      .run(source, target, type);
+  }
+
+  beforeEach(() => {
+    database
+      .getDatabase()
+      .prepare("INSERT INTO people (id, first_name, last_name) VALUES ('godparent', 'G', 'G')")
+      .run();
+  });
+
+  it('keeps one link per pair when both fiches were linked to the same godparent with another kind', async () => {
+    // One person, two fiches ("Élodie Testé" / "Elodie Teste"), each given the same godparent.
+    link('godparent', 'kept', 'parrainage');
+    link('godparent', 'removed', 'adoption');
+
+    const response = await mergePost(mergeEvent({ sourceId: 'removed', targetId: 'kept' }));
+
+    expect(response.status).toBe(200);
+    expect(links()).toEqual(['godparent>kept:parrainage']);
+  });
+
+  it('keeps the official parrainage the removed fiche held over an adoption of the survivor', async () => {
+    link('godparent', 'kept', 'adoption');
+    link('godparent', 'removed', 'parrainage');
+
+    await mergePost(mergeEvent({ sourceId: 'removed', targetId: 'kept' }));
+
+    expect(links()).toEqual(['godparent>kept:parrainage']);
+  });
+
+  it('keeps the parrainage of the survivor over an adoption of the removed fiche, the other way round', async () => {
+    link('kept', 'godparent', 'parrainage');
+    link('removed', 'godparent', 'adoption');
+
+    await mergePost(mergeEvent({ sourceId: 'removed', targetId: 'kept' }));
+
+    expect(links()).toEqual(['kept>godparent:parrainage']);
+  });
+
+  it('keeps one link, the parrainage, from a legacy double on the removed fiche', async () => {
+    // A database from before the pair index can hold both kinds on one pair.
+    const db = database.getDatabase();
+    db.exec(`DROP INDEX ${database.RELATIONSHIP_PAIR_INDEX}`);
+    try {
+      link('godparent', 'removed', 'adoption');
+      link('godparent', 'removed', 'parrainage');
+
+      await mergePost(mergeEvent({ sourceId: 'removed', targetId: 'kept' }));
+
+      expect(links()).toEqual(['godparent>kept:parrainage']);
+    } finally {
+      expect(database.ensureOneLinkPerPair(db)).toBe(true);
+    }
+  });
+
+  it('moves a link the survivor does not hold, in either direction', async () => {
+    link('godparent', 'removed', 'adoption');
+    link('removed', 'admin', 'parrainage');
+
+    await mergePost(mergeEvent({ sourceId: 'removed', targetId: 'kept' }));
+
+    expect(links()).toEqual(['godparent>kept:adoption', 'kept>admin:parrainage']);
+  });
+
+  it('drops a link between the two merged fiches rather than make a self-link', async () => {
+    link('removed', 'kept', 'parrainage');
+
+    await mergePost(mergeEvent({ sourceId: 'removed', targetId: 'kept' }));
+
+    expect(links()).toEqual([]);
+  });
+});

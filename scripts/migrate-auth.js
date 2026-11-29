@@ -12,7 +12,8 @@ import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const dbPath = path.join(__dirname, '../database/sky.db');
+// The live database by default; the admin import passes the staged file it must vet first.
+const dbPath = process.argv[2] ?? path.join(__dirname, '../database/sky.db');
 
 if (!fs.existsSync(dbPath)) {
   console.error('[migrate-auth] Database not found at', dbPath);

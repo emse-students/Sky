@@ -31,7 +31,8 @@ import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const dbPath = path.join(__dirname, '../database/sky.db');
+// The live database by default; the admin import passes the staged file it must vet first.
+const dbPath = process.argv[2] ?? path.join(__dirname, '../database/sky.db');
 
 /**
  * Ce que le code interroge reellement. Toute divergence avec schema.sql est un
@@ -129,6 +130,40 @@ for (const [table, columns] of Object.entries(FORBIDDEN_COLUMNS)) {
         `colonne obsolete encore presente: ${table}.${column} (lancer migrate-drop-dead-schema.js)`
       );
     }
+  }
+}
+
+// Un lien par paire (source, cible), tous types confondus, et jamais vers soi-meme : la regle
+// d'`addParrainage` (`edgeExists`, `SELF`), plus forte que le UNIQUE(source_id, target_id, type)
+// de la table. Une paire en double fait lever `each_key_duplicate` a la fiche de la personne.
+if (tables.has('relationships')) {
+  const pairs = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM (
+         SELECT 1 FROM relationships GROUP BY source_id, target_id HAVING COUNT(*) > 1
+       )`
+    )
+    .get();
+  if (pairs.n > 0) {
+    problems.push(`${pairs.n} paire(s) de fiches liees plus d'une fois (relationships)`);
+  }
+  const selfLinks = db
+    .prepare('SELECT COUNT(*) AS n FROM relationships WHERE source_id = target_id')
+    .get();
+  if (selfLinks.n > 0) {
+    problems.push(`${selfLinks.n} lien(s) d'une fiche vers elle-meme (relationships)`);
+  }
+}
+
+// Sans la marque `rebuild_v1_done`, `rebuild-db.js` - lance a CHAQUE demarrage du conteneur -
+// viderait people, relationships et associations au prochain redemarrage. L'import la pose sur le
+// fichier avant ce controle ; une base qui ne la porte pas n'est pas servable.
+if (tables.has('metadata')) {
+  const mark = db.prepare("SELECT 1 FROM metadata WHERE key = 'rebuild_v1_done'").get();
+  if (!mark) {
+    problems.push(
+      'metadata.rebuild_v1_done absent : rebuild-db.js viderait la base au prochain demarrage'
+    );
   }
 }
 

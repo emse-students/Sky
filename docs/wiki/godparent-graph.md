@@ -72,9 +72,37 @@ A warning is not a refusal and not an error message to parse:
 
 - `POST /api/relationships` (existing target and new star, via `addParrainage` and
   `createPlaceholderAndLink`): all rules, acknowledgement accepted, as above. The only user path.
-- `mergePeople` (admin merge): re-points existing edges with `UPDATE`, no rule check, an ADMIN path
-  that may bypass; it creates no new relationship between two people.
-- `createRelationship` (raw `INSERT`, no check): used by no route, tooling primitive.
+- `mergePeople` (admin merge): re-points existing edges with `UPDATE`, no rule check on caps or
+  promos, an ADMIN path that may bypass; it creates no new relationship between two people. It DOES
+  keep rule 4 and the no-self-link rule (`moveLinksOnMerge`, 2026-11-29): when a moved edge lands on
+  a pair already held (by the survivor, or by a legacy double on the removed fiche), ONE survives -
+  the parrainage outranks the adoption whichever fiche held it, and at equal rank the edge already
+  there stays; rows are read in `id` order. An edge between the two merged fiches is dropped.
+  Before, only an exact `(source, target, type)` repeat was dropped (by catching the `UNIQUE`
+  violation), so two fiches of one person given the same godparent with different kinds left that
+  pair twice - and the person sheet, keyed by the godparent's id, threw `each_key_duplicate` and drew
+  nothing. The sheet now keys a link by `relationKey` = `(id1, id2, type)`, the table's own identity,
+  and `check-db-integrity.js` reports a pair linked twice or a self-link.
+- `createRelationship` (bulk tooling primitive, used by no route): no promo, cap or cycle check, but
+  it skips, with a warn, a link whose pair is already held in any type, and a self-link.
+- `POST /api/admin/import` (a whole database file, `src/lib/server/database-import.ts`): the upload
+  is staged as `sky.db.import-<ms>` beside the live file and migrated, prepared and vetted THERE (the
+  scripts take its path as their argument), so requests served meanwhile keep reading the live
+  database. Preparing sets the rollback journal and the `metadata.rebuild_v1_done` mark:
+  `scripts/rebuild-db.js` runs at EVERY container start and empties people, relationships and
+  associations once on a database without that mark (the one-off blank start of the v1
+  reconstruction), so an imported file without it went live and was wiped at the next restart. An
+  import is the admin choosing the data Sky serves now, never a pre-v1 base to discard, so the mark
+  is set rather than the file refused; `check-db-integrity.js` then refuses any file still without
+  it, and a file holding a pair linked twice or a self-link. A refused file and its journals are
+  deleted and the live database was never touched; the admin is told why (422 `invalid` or
+  `stray_wal`). A vetted file is swapped in after the handle is closed (`close(true)`: the default
+  close is deferred and kept the old file open): the backup is a hard LINK to the live file, then
+  ONE atomic rename puts the staged file over the live path, so `sky.db` is never missing - if the
+  rename throws, the live file is untouched. A `sky.db-wal` still there after the close refuses the
+  swap (`getDatabase` sets `journal_mode = DELETE`, so Sky never leaves one). The three newest
+  `sky.db.backup-<digits>` are kept, older ones deleted, a hand-named backup never. The reopen runs
+  `ensureOneLinkPerPair` like any start. `tests/admin-import.bun.ts`.
 - `PUT`/`DELETE /api/relatives/[id]` and the admin people routes edit identities or delete
   records and edges; they never create a link.
 
