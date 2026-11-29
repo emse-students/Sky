@@ -1,10 +1,11 @@
 import type { RequestHandler } from './$types';
+import { canariBaseUrl } from '#lib/server/canari-url.js';
 import { getPersonAuthSub } from '#lib/server/database.js';
 import { OUTBOUND_BUDGET_MS } from '#lib/server/outbound.js';
 import type { CanariProfile } from '#lib/types/graph.js';
 
 // Canari public URL and external-profile API key (server-side only).
-const CANARI_API_URL = (process.env.CANARI_API_URL || 'https://canari.emse.fr').replace(/\/+$/, '');
+const CANARI_API_URL = canariBaseUrl();
 const CANARI_API_KEY = process.env.CANARI_API_KEY;
 
 /** Resolves a club logo to an absolute URL (relative path -> Canari domain). */

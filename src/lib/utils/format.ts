@@ -114,6 +114,70 @@ export function levenshtein(a: string, b: string): number {
 }
 
 /**
+ * `levenshtein(a, b)` when it is <= `max`, else any number > `max`. Same answer as the full
+ * distance wherever the caller only asks "is it within `max`", at a fraction of the cost: only the
+ * diagonal band of width `2 * max + 1` is computed, and the scan stops as soon as a whole row
+ * exceeds `max` (the distance never decreases along a path). The duplicate scan compares millions
+ * of pairs that are nowhere near each other, which is exactly the case that ends after a few rows.
+ */
+export function levenshteinWithin(a: string, b: string, max: number): number {
+  if (a === b) {
+    return 0;
+  }
+  const over = max + 1;
+  if (Math.abs(a.length - b.length) > max) {
+    return over;
+  }
+  // Two rows, reused across calls (this is the inner loop of a pairwise scan: allocating here
+  // was most of its cost). The function never yields, so the rows are never shared.
+  if (rowA.length < b.length + 1) {
+    rowA = new Int32Array(b.length + 1);
+    rowB = new Int32Array(b.length + 1);
+  }
+  let prev = rowA;
+  let curr = rowB;
+  for (let j = 0; j <= b.length; j++) {
+    prev[j] = j < over ? j : over;
+  }
+  for (let i = 1; i <= a.length; i++) {
+    curr.fill(over, 0, b.length + 1);
+    const from = Math.max(1, i - max);
+    const to = Math.min(b.length, i + max);
+    if (from === 1) {
+      curr[0] = i < over ? i : over;
+    }
+    let rowMin = curr[0];
+    const ca = a.charCodeAt(i - 1);
+    for (let j = from; j <= to; j++) {
+      let v = prev[j - 1] + (ca === b.charCodeAt(j - 1) ? 0 : 1);
+      if (curr[j - 1] + 1 < v) {
+        v = curr[j - 1] + 1;
+      }
+      if (prev[j] + 1 < v) {
+        v = prev[j] + 1;
+      }
+      if (v > over) {
+        v = over;
+      }
+      curr[j] = v;
+      if (v < rowMin) {
+        rowMin = v;
+      }
+    }
+    if (rowMin > max) {
+      return over;
+    }
+    const t = prev;
+    prev = curr;
+    curr = t;
+  }
+  return prev[b.length];
+}
+
+let rowA = new Int32Array(64);
+let rowB = new Int32Array(64);
+
+/**
  * Optimal string alignment distance: Levenshtein with the swap of two ADJACENT
  * characters charged as one edit rather than two.
  *
@@ -188,15 +252,18 @@ export function nameDistance(
   lastB: string | null | undefined,
   firstB: string | null | undefined
 ): number {
-  const a = [normalizeName(lastA), normalizeName(firstA)]
+  return levenshtein(nameKey(lastA, firstA), nameKey(lastB, firstB));
+}
+
+/**
+ * The order-independent identity string `nameDistance` compares: normalized tokens, sorted. A scan
+ * over many pairs computes it ONCE per person and compares the keys, instead of once per pair.
+ */
+export function nameKey(last: string | null | undefined, first: string | null | undefined): string {
+  return [normalizeName(last), normalizeName(first)]
     .filter((t) => t.length > 0)
     .sort()
     .join(' ');
-  const b = [normalizeName(lastB), normalizeName(firstB)]
-    .filter((t) => t.length > 0)
-    .sort()
-    .join(' ');
-  return levenshtein(a, b);
 }
 
 /**

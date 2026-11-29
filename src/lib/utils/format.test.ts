@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   editDistance,
   levenshtein,
+  levenshteinWithin,
   nameDistance,
   personMatchScore,
   tokenTolerance,
@@ -111,5 +112,30 @@ describe('identity matching stays strict', () => {
   it('measures identities on the strict metric, order-insensitively', () => {
     expect(nameDistance('Dupont', 'Jean', 'Jean', 'Dupont')).toBe(0);
     expect(nameDistance('Dupont', 'Jean', 'Dupont', 'Jaen')).toBe(2);
+  });
+});
+
+describe('levenshteinWithin is the strict distance, bounded', () => {
+  it('agrees with levenshtein on every pair of a random corpus, for every bound', () => {
+    let seed = 7;
+    const next = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+    const alphabet = 'abcde ';
+    const word = () =>
+      Array.from({ length: Math.floor(next() * 9) }, () => alphabet[Math.floor(next() * 6)]).join(
+        ''
+      );
+    for (let n = 0; n < 4000; n++) {
+      const a = word();
+      const b = word();
+      const full = levenshtein(a, b);
+      for (const max of [0, 1, 2, 3]) {
+        const bounded = levenshteinWithin(a, b, max);
+        if (full <= max) {
+          expect(bounded, `"${a}" vs "${b}" max ${max}`).toBe(full);
+        } else {
+          expect(bounded, `"${a}" vs "${b}" max ${max}`).toBeGreaterThan(max);
+        }
+      }
+    }
   });
 });

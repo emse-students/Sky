@@ -10,6 +10,7 @@ import {
 } from '#lib/server/security-headers.js';
 import { POST } from '../src/routes/api/csp-report/+server';
 import { CSP, CSP_REPORT_PATH } from '../csp.config';
+import { canariBaseUrl, canariOrigin } from '../src/lib/server/canari-url';
 
 /**
  * The headers every answer carries, and the content security policy in its observing release:
@@ -230,5 +231,21 @@ describe('the content security policy', () => {
     expect(CSP.reportOnly['script-src']).toEqual(['self']);
     expect(CSP.reportOnly['object-src']).toEqual(['none']);
     expect(CSP.reportOnly['report-uri']).toEqual([CSP_REPORT_PATH]);
+  });
+
+  it('lets the Canari media origin through img-src (club logos), and nothing wider', () => {
+    expect(CSP.reportOnly['img-src']).toContain(canariOrigin());
+    expect(CSP.reportOnly['img-src']).not.toContain('https:');
+    expect(CSP.reportOnly['img-src']).not.toContain('*');
+  });
+
+  it('derives that origin from CANARI_API_URL, path and slash dropped, with the production default', () => {
+    expect(canariOrigin({})).toBe('https://canari.emse.fr');
+    expect(canariOrigin({ CANARI_API_URL: '' })).toBe('https://canari.emse.fr');
+    expect(canariOrigin({ CANARI_API_URL: 'https://dev.canari.example/api/' })).toBe(
+      'https://dev.canari.example'
+    );
+    expect(canariOrigin({ CANARI_API_URL: 'not a url' })).toBe('https://canari.emse.fr');
+    expect(canariBaseUrl({ CANARI_API_URL: 'https://x.example///' })).toBe('https://x.example');
   });
 });
