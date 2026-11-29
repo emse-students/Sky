@@ -145,6 +145,8 @@
   "admin_import_confirm": "Remplacer la base actuelle par ce fichier ? Une sauvegarde est faite avant, mais l'opération réécrit les données en cours.",
   "admin_import_done": "Base importée. Rechargement…",
   "admin_import_failed": "Échec de l'import.",
+  "admin_import_refused_invalid": "Import refusé : ce fichier n'est pas une base Sky que l'application peut servir (schéma inattendu, ou un lien enregistré deux fois). Rien n'a été modifié.",
+  "admin_import_refused_wal": "Import refusé : un journal d'écriture (sky.db-wal) se trouve à côté de la base en service, donc un autre processus la tient encore. Rien n'a été modifié ; redémarrez Sky puis relancez l'import.",
   "admin_people_page_title": "Gestion des utilisateurs - Admin",
   "admin_people_heading": "Gestion des utilisateurs",
   "admin_people_new": "Nouveau",

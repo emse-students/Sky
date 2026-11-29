@@ -282,6 +282,14 @@ describe('one link per pair of fiches, whatever its type', () => {
     );
     const check = () =>
       Bun.spawnSync([process.execPath, path.join(scripts, 'check-db-integrity.js')], { cwd: root });
+    // A file without the rebuild mark is refused: rebuild-db.js would wipe it at the next start.
+    const unmarked = check();
+    expect(unmarked.exitCode).toBe(1);
+    expect(unmarked.stderr.toString()).toContain('rebuild_v1_done');
+    database
+      .getDatabase()
+      .prepare("INSERT OR IGNORE INTO metadata (key, value) VALUES ('rebuild_v1_done', 'test')")
+      .run();
     expect(check().exitCode).toBe(0);
 
     database.getDatabase().exec(`DROP INDEX ${database.RELATIONSHIP_PAIR_INDEX}`);

@@ -85,14 +85,24 @@ A warning is not a refusal and not an error message to parse:
   and `check-db-integrity.js` reports a pair linked twice or a self-link.
 - `createRelationship` (bulk tooling primitive, used by no route): no promo, cap or cycle check, but
   it skips, with a warn, a link whose pair is already held in any type, and a self-link.
-- `POST /api/admin/import` (a whole database file): the upload is staged as `sky.db.import-<ms>`
-  beside the live file and migrated and vetted THERE (the three scripts take its path as their
-  argument), so requests served meanwhile keep reading the live database. `check-db-integrity.js`
-  refuses a file holding a pair linked twice or a self-link; a refused file is deleted and the live
-  database was never touched. A vetted file is swapped in by two renames after the handle is closed
-  (`close(true)`: the default close is deferred and kept the old file open): live -> `sky.db.backup-<ms>`,
-  staged -> live. The three newest backups are kept (an admin's way back from a bad import), older
-  ones deleted. The reopen runs `ensureOneLinkPerPair` like any start. `tests/admin-import.bun.ts`.
+- `POST /api/admin/import` (a whole database file, `src/lib/server/database-import.ts`): the upload
+  is staged as `sky.db.import-<ms>` beside the live file and migrated, prepared and vetted THERE (the
+  scripts take its path as their argument), so requests served meanwhile keep reading the live
+  database. Preparing sets the rollback journal and the `metadata.rebuild_v1_done` mark:
+  `scripts/rebuild-db.js` runs at EVERY container start and empties people, relationships and
+  associations once on a database without that mark (the one-off blank start of the v1
+  reconstruction), so an imported file without it went live and was wiped at the next restart. An
+  import is the admin choosing the data Sky serves now, never a pre-v1 base to discard, so the mark
+  is set rather than the file refused; `check-db-integrity.js` then refuses any file still without
+  it, and a file holding a pair linked twice or a self-link. A refused file and its journals are
+  deleted and the live database was never touched; the admin is told why (422 `invalid` or
+  `stray_wal`). A vetted file is swapped in after the handle is closed (`close(true)`: the default
+  close is deferred and kept the old file open): the backup is a hard LINK to the live file, then
+  ONE atomic rename puts the staged file over the live path, so `sky.db` is never missing - if the
+  rename throws, the live file is untouched. A `sky.db-wal` still there after the close refuses the
+  swap (`getDatabase` sets `journal_mode = DELETE`, so Sky never leaves one). The three newest
+  `sky.db.backup-<digits>` are kept, older ones deleted, a hand-named backup never. The reopen runs
+  `ensureOneLinkPerPair` like any start. `tests/admin-import.bun.ts`.
 - `PUT`/`DELETE /api/relatives/[id]` and the admin people routes edit identities or delete
   records and edges; they never create a link.
 

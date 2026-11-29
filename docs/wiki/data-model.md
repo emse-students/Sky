@@ -55,6 +55,14 @@ repaired 2026-11-29, came from a bulk import of 2026-09-27). The business rules
 (maxima 1/1/3/2, no cycle) are enforced in code, not by the schema; see
 [godparent-graph.md](godparent-graph.md).
 
+### A missing database in production
+
+`getDatabase` refuses to create a missing `sky.db` when `NODE_ENV` is `production`
+(`MissingDatabaseError`): there, `scripts/init-db.js` creates it before the server starts (Dockerfile
+`CMD`, `start:prod`). This guards ONLY a file lost while the server runs - a restart re-runs
+`init-db.js`, which would create an empty database without complaint. Development and tests create
+it on open.
+
 ### `sessions` and `pending_links`
 
 - `sessions(token PK, person_id FK, expires_at, created_at)` - opaque login

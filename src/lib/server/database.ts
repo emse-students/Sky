@@ -115,6 +115,9 @@ export function getDatabase(): Database {
     const opened = new Database(DB_PATH);
     try {
       opened.exec('PRAGMA foreign_keys = ON');
+      // Sky runs the rollback journal, never WAL: a file that arrived in WAL mode (an old import)
+      // would keep a `-wal` beside the live file while open, and the import's swap refuses one.
+      opened.exec('PRAGMA journal_mode = DELETE');
 
       // Initialize schema if needed
       initializeSchema(opened);

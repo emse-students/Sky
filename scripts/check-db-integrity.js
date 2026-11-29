@@ -155,6 +155,18 @@ if (tables.has('relationships')) {
   }
 }
 
+// Sans la marque `rebuild_v1_done`, `rebuild-db.js` - lance a CHAQUE demarrage du conteneur -
+// viderait people, relationships et associations au prochain redemarrage. L'import la pose sur le
+// fichier avant ce controle ; une base qui ne la porte pas n'est pas servable.
+if (tables.has('metadata')) {
+  const mark = db.prepare("SELECT 1 FROM metadata WHERE key = 'rebuild_v1_done'").get();
+  if (!mark) {
+    problems.push(
+      'metadata.rebuild_v1_done absent : rebuild-db.js viderait la base au prochain demarrage'
+    );
+  }
+}
+
 const integrity = db.prepare('PRAGMA integrity_check').get();
 const integrityResult = integrity ? Object.values(integrity)[0] : 'inconnu';
 if (integrityResult !== 'ok') {

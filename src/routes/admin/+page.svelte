@@ -248,6 +248,15 @@
         method: 'POST',
         body: formData,
       });
+      if (res.status === 422) {
+        // A refusal names its reason: the admin is told why, not just that it failed.
+        const { error } = (await res.json()) as { error?: string };
+        flash(
+          error === 'stray_wal' ? m.admin_import_refused_wal() : m.admin_import_refused_invalid(),
+          'error'
+        );
+        return;
+      }
       if (!res.ok) throw new Error('import');
       flash(m.admin_import_done(), 'success');
       setTimeout(() => window.location.reload(), 1200);

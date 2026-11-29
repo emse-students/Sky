@@ -14,11 +14,13 @@ import path from 'node:path';
 type Db = typeof import('#lib/server/database.js');
 type ImportEvent = RequestEvent<Record<string, never>, '/api/admin/import'>;
 type ImportModule = typeof import('../src/routes/api/admin/import/+server');
+type ImportLib = typeof import('#lib/server/database-import.js');
 
 const realRoot = process.cwd();
 let root: string;
 let database: Db;
 let importModule: ImportModule;
+let importLib: ImportLib;
 
 beforeAll(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'sky-import-'));
@@ -32,6 +34,7 @@ beforeAll(async () => {
     'migrate-auth.js',
     'migrate-drop-dead-schema.js',
     'check-db-integrity.js',
+    'rebuild-db.js',
   ]) {
     fs.copyFileSync(path.join(realRoot, 'scripts', script), path.join(root, 'scripts', script));
   }
@@ -39,6 +42,7 @@ beforeAll(async () => {
   database = await import('#lib/server/database.js');
   expect(database.DB_PATH.startsWith(root)).toBe(true);
   importModule = await import('../src/routes/api/admin/import/+server');
+  importLib = await import('#lib/server/database-import.js');
 });
 
 afterAll(() => {
@@ -110,7 +114,7 @@ describe('the admin import', () => {
     // A backup an admin made by hand is not the import's to delete.
     const handMade = path.join(root, 'database', 'sky.db.backup-before-something-123');
     fs.writeFileSync(handMade, 'kept');
-    for (let i = 0; i < importModule.KEPT_IMPORT_BACKUPS + 2; i++) {
+    for (let i = 0; i < importLib.KEPT_IMPORT_BACKUPS + 2; i++) {
       const good = uploadOf((db) => {
         db.prepare('INSERT INTO people (id, first_name, last_name) VALUES (?, ?, ?)').run(
           `imported-${i}`,
@@ -127,7 +131,7 @@ describe('the admin import', () => {
 
     expect(leftovers('import-')).toEqual([]);
     expect(leftovers('backup-').filter((f) => /^sky\.db\.backup-\d+$/.test(f))).toHaveLength(
-      importModule.KEPT_IMPORT_BACKUPS
+      importLib.KEPT_IMPORT_BACKUPS
     );
     expect(fs.existsSync(handMade)).toBe(true);
   });
@@ -138,8 +142,14 @@ describe('the admin import', () => {
       db.prepare("INSERT INTO people (id, first_name, last_name) VALUES ('never', 'N', 'N')").run();
     });
     const backupsBefore = leftovers('backup-');
-    const rename = spyOn(fs, 'renameSync').mockImplementation(() => {
-      throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+    // Only a rename ONTO the live path fails, as a locked file or a bind-mount error would: the
+    // old swap (live -> backup, then staged -> live) lost sky.db exactly there.
+    const realRename = fs.renameSync;
+    const rename = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (path.resolve(String(to)) === path.resolve(database.DB_PATH)) {
+        throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      }
+      realRename(from, to);
     });
     let response: Response;
     try {
@@ -166,6 +176,57 @@ describe('the admin import', () => {
       journal_mode: string;
     };
     expect(mode.journal_mode).toBe('delete');
+  });
+
+  it('keeps an imported file through a restart: rebuild-db never wipes it', async () => {
+    const unmarked = uploadOf((db) => {
+      db.exec("DELETE FROM metadata WHERE key = 'rebuild_v1_done'");
+      db.prepare(
+        "INSERT INTO people (id, first_name, last_name) VALUES ('kept-on-restart', 'K', 'K')"
+      ).run();
+    });
+
+    expect((await postImport(unmarked)).status).toBe(200);
+    database.closeDatabase();
+    const restart = Bun.spawnSync([process.execPath, path.join(root, 'scripts', 'rebuild-db.js')], {
+      cwd: root,
+    });
+
+    expect(restart.exitCode).toBe(0);
+    expect(liveIds()).toContain('kept-on-restart');
+  });
+
+  it('serves a live database left in WAL mode by an old import in the rollback journal', async () => {
+    database.closeDatabase();
+    const { Database } = require('bun:sqlite') as typeof import('bun:sqlite');
+    const old = new Database(database.DB_PATH);
+    old.exec('PRAGMA journal_mode = WAL');
+    old.close(true);
+
+    const mode = database.getDatabase().prepare('PRAGMA journal_mode').get() as {
+      journal_mode: string;
+    };
+    expect(mode.journal_mode).toBe('delete');
+    expect(fs.existsSync(`${database.DB_PATH}-wal`)).toBe(false);
+    expect((await postImport(uploadOf(() => {}))).status).toBe(200);
+  });
+
+  it('refuses the swap, and says why, while a -wal remains beside the live file', async () => {
+    const before = liveIds();
+    const stray = `${database.DB_PATH}-wal`;
+    const upload = uploadOf(() => {});
+    fs.writeFileSync(stray, '');
+    let response: Response;
+    try {
+      response = await postImport(upload);
+    } finally {
+      fs.rmSync(stray, { force: true });
+    }
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ success: false, error: 'stray_wal' });
+    expect(liveIds()).toEqual(before);
+    expect(leftovers('import-')).toEqual([]);
   });
 });
 
