@@ -5,7 +5,7 @@
  *
  * Run by `bun test` (`bun run test:db`): the database module opens `bun:sqlite`.
  */
-import { describe, it, expect, beforeAll, afterAll } from 'bun:test';
+import { describe, it, expect, beforeAll, afterAll, spyOn } from 'bun:test';
 import type { RequestEvent } from '@sveltejs/kit';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -107,6 +107,9 @@ describe('the admin import', () => {
   });
 
   it('swaps a vetted file in, keeps the replaced one as a backup, and bounds the backups', async () => {
+    // A backup an admin made by hand is not the import's to delete.
+    const handMade = path.join(root, 'database', 'sky.db.backup-before-something-123');
+    fs.writeFileSync(handMade, 'kept');
     for (let i = 0; i < importModule.KEPT_IMPORT_BACKUPS + 2; i++) {
       const good = uploadOf((db) => {
         db.prepare('INSERT INTO people (id, first_name, last_name) VALUES (?, ?, ?)').run(
@@ -123,6 +126,64 @@ describe('the admin import', () => {
     }
 
     expect(leftovers('import-')).toEqual([]);
-    expect(leftovers('backup-')).toHaveLength(importModule.KEPT_IMPORT_BACKUPS);
+    expect(leftovers('backup-').filter((f) => /^sky\.db\.backup-\d+$/.test(f))).toHaveLength(
+      importModule.KEPT_IMPORT_BACKUPS
+    );
+    expect(fs.existsSync(handMade)).toBe(true);
+  });
+
+  it('keeps the live database whole when the swap itself fails', async () => {
+    const before = liveIds();
+    const good = uploadOf((db) => {
+      db.prepare("INSERT INTO people (id, first_name, last_name) VALUES ('never', 'N', 'N')").run();
+    });
+    const backupsBefore = leftovers('backup-');
+    const rename = spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+    });
+    let response: Response;
+    try {
+      response = await postImport(good);
+    } finally {
+      rename.mockRestore();
+    }
+
+    expect(response.status).toBe(500);
+    expect(liveIds()).toEqual(before);
+    expect(leftovers('backup-')).toEqual(backupsBefore);
+    expect(leftovers('import-')).toEqual([]);
+  });
+
+  it('turns a WAL-mode upload back to the rollback journal before it goes live', async () => {
+    const wal = uploadOf((db) => {
+      db.exec('PRAGMA journal_mode = WAL');
+    });
+    expect(wal[18]).toBe(2);
+
+    expect((await postImport(wal)).status).toBe(200);
+
+    const mode = database.getDatabase().prepare('PRAGMA journal_mode').get() as {
+      journal_mode: string;
+    };
+    expect(mode.journal_mode).toBe('delete');
+  });
+});
+
+describe('a missing database in production', () => {
+  it('is refused, never recreated empty', () => {
+    const live = database.DB_PATH;
+    const aside = `${live}.aside`;
+    database.closeDatabase();
+    fs.renameSync(live, aside);
+    const env = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      expect(() => database.getDatabase()).toThrow(database.MissingDatabaseError);
+      expect(fs.existsSync(live)).toBe(false);
+    } finally {
+      process.env.NODE_ENV = env;
+      fs.renameSync(aside, live);
+    }
+    expect(liveIds().length).toBeGreaterThan(0);
   });
 });

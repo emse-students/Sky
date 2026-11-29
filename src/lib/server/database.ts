@@ -62,6 +62,14 @@ export class MergePersonNotFoundError extends Error {
   }
 }
 
+/** The production database file is missing: refusing to create an empty one in its place. */
+export class MissingDatabaseError extends Error {
+  constructor(dbPath: string) {
+    super(`${dbPath} is missing; refusing to create an empty database in production`);
+    this.name = 'MissingDatabaseError';
+  }
+}
+
 /**
  * Drop the process-wide handle so the next `getDatabase()` reopens the file.
  *
@@ -76,8 +84,12 @@ export class MergePersonNotFoundError extends Error {
 export function closeDatabase(): void {
   if (db) {
     console.debug('[Database] Closing the handle on', DB_PATH);
-    db.close(true);
-    db = null;
+    try {
+      db.close(true);
+    } finally {
+      // Even a close that throws leaves no dead handle for the next call to reuse.
+      db = null;
+    }
   }
 }
 
@@ -87,6 +99,15 @@ export function getDatabase(): Database {
     const dbDir = path.dirname(DB_PATH);
     if (!fs.existsSync(dbDir)) {
       fs.mkdirSync(dbDir, { recursive: true });
+    }
+
+    // In production the database is created by `scripts/init-db.js`, which the container runs
+    // before the server (Dockerfile CMD, `start:prod`): a file missing HERE was lost, and opening
+    // would create an EMPTY database and serve an empty site. Development and tests create it.
+    if (process.env.NODE_ENV === 'production' && !fs.existsSync(DB_PATH)) {
+      const missing = new MissingDatabaseError(DB_PATH);
+      console.error(`[Database] ${missing.message}`);
+      throw missing;
     }
 
     // The handle is published only once every step below has run: a step that throws must not

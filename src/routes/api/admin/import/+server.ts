@@ -1,6 +1,7 @@
 import type { RequestHandler } from './$types';
 import fs from 'fs';
 import path from 'path';
+import { Database } from 'bun:sqlite';
 import { DB_PATH, closeDatabase, recalculatePositions } from '#lib/server/database.js';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
@@ -38,9 +39,13 @@ function pruneBackups(): void {
 /**
  * Replaces the whole database with an uploaded file, which nobody vouches for. The file is written
  * NEXT to the live one and migrated and vetted there, so a request served meanwhile still reads the
- * live database and a refused file never becomes it. Only a vetted file is swapped in, by two
- * renames after the open handle is closed: the live file becomes the backup, the staged file
- * becomes the live one. A refused file is deleted and nothing else changes.
+ * live database and a refused file never becomes it. A refused file is deleted and nothing else
+ * changes.
+ *
+ * Only a vetted file is swapped in, and the swap never leaves `sky.db` missing - a missing file is
+ * an EMPTY site at the next open. The backup is a hard LINK to the live file (the live path never
+ * moves), then ONE atomic rename puts the staged file over the live path. If that rename throws,
+ * the live file is still in place, untouched.
  */
 export const POST: RequestHandler = async ({ request, locals }) => {
   // Check admin authorization
@@ -81,13 +86,38 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       });
     }
 
-    // The swap: no await from here to the second rename, so no request can open the database in
-    // between. The handle is closed first - it points at the inode being replaced.
+    // A database uploaded in WAL mode would open in WAL mode once live, and a stale `-wal` beside it
+    // would be replayed into it. The staged file goes back to the rollback journal Sky runs with.
+    const staged = new Database(stagedPath);
+    try {
+      staged.exec('PRAGMA journal_mode = DELETE');
+    } finally {
+      staged.close(true);
+    }
+    if (fs.existsSync(`${DB_PATH}-wal`)) {
+      throw new Error(`${DB_PATH}-wal exists: Sky runs no WAL, so the swap is refused`);
+    }
+
+    // The swap: no await from here to the rename, so no request can open the database in between.
+    // The handle is closed first - it points at the inode being replaced.
     closeDatabase();
-    fs.renameSync(DB_PATH, `${DB_PATH}.backup-${stamp}`);
-    fs.renameSync(stagedPath, DB_PATH);
+    const backupPath = `${DB_PATH}.backup-${stamp}`;
+    fs.linkSync(DB_PATH, backupPath);
+    try {
+      fs.renameSync(stagedPath, DB_PATH);
+    } catch (swapError) {
+      // The live file never moved. The link goes: left, it would share the inode the live database
+      // keeps writing, a "backup" that silently tracks the live file.
+      fs.rmSync(backupPath, { force: true });
+      throw swapError;
+    }
     console.debug('[import] Imported database swapped in');
-    pruneBackups();
+    try {
+      pruneBackups();
+    } catch (pruneError) {
+      // The import itself succeeded; a backup left over is disk, not a failed import.
+      console.error('[import] Pruning old backups failed:', pruneError);
+    }
 
     // Recompute star positions for the freshly imported graph: without this the
     // positions.json is stale and any person absent from it is invisible on the
@@ -104,6 +134,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     });
   } catch (error) {
     console.error('Import error:', error);
+    // Safe at every step: the live path is only ever replaced by the one rename, so whatever threw,
+    // `sky.db` is the live database and the staged file is no one's.
     fs.rmSync(stagedPath, { force: true });
     return new Response('Import failed', { status: 500 });
   }
