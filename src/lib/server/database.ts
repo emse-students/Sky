@@ -308,7 +308,7 @@ export function deletePerson(id: string): boolean {
 }
 
 /**
- * Merge `sourceId` into `targetId`: move every relation and external link onto
+ * Merge `sourceId` into `targetId`: move every relation and club row onto
  * the survivor, then delete the source. When `survivorIdentity` is given, the
  * survivor's display identity (nom/prenom/promo) is overwritten with the chosen
  * values - this is how the admin keeps one fiche's data over the other when they
@@ -333,6 +333,19 @@ export function mergePeople(
       throw new MergePersonNotFoundError(targetId);
     }
 
+    // 0. A link BETWEEN the two fiches would become a self-loop once both ends are the survivor:
+    // it describes nothing left in the graph, so it goes.
+    const between = database
+      .prepare(
+        'DELETE FROM relationships WHERE (source_id = ? AND target_id = ?) OR (source_id = ? AND target_id = ?)'
+      )
+      .run(sourceId, targetId, targetId, sourceId);
+    if (between.changes > 0) {
+      console.warn(
+        `[Database] Merge dropped ${between.changes} link(s) between the two fiches (a self-loop otherwise)`
+      );
+    }
+
     // 1. Move relationships requests (target_id = sourceId)
     // I am the TARGET (fillot), so these are my Parrains.
     const incoming = database
@@ -344,9 +357,11 @@ export function mergePeople(
         database
           .prepare('UPDATE relationships SET target_id = ? WHERE id = ?')
           .run(targetId, rel.id);
-      } catch {
-        // Constraint violation (duplicate), delete this one
-        console.warn(`Duplicate incoming relation from ${rel.source_id} during merge, deleting.`);
+      } catch (e) {
+        // The survivor already has this very link (UNIQUE(source_id, target_id, type)): the
+        // source's copy goes. Any other failure is not a duplicate and rolls the merge back.
+        if (!isUniqueViolation(e)) throw e;
+        console.warn(`[Database] Merge dropped a duplicate incoming ${rel.type} link`);
         database.prepare('DELETE FROM relationships WHERE id = ?').run(rel.id);
       }
     }
@@ -362,11 +377,31 @@ export function mergePeople(
         database
           .prepare('UPDATE relationships SET source_id = ? WHERE id = ?')
           .run(targetId, rel.id);
-      } catch {
-        console.warn(`Duplicate outgoing relation to ${rel.target_id} during merge, deleting.`);
+      } catch (e) {
+        if (!isUniqueViolation(e)) throw e;
+        console.warn(`[Database] Merge dropped a duplicate outgoing ${rel.type} link`);
         database.prepare('DELETE FROM relationships WHERE id = ?').run(rel.id);
       }
     }
+
+    // 2b. Move the source's club rows: `associations` cascades on the person's deletion, so a
+    // merge that did not move them lost them (D53 of Canari's alumni merge). `associations` has no
+    // unique key, so a club the survivor already lists (same name, case and spacing aside) is
+    // dropped from the source first - two fiches in the BDE are one person in the BDE once.
+    const sameClub = database
+      .prepare(
+        `DELETE FROM associations WHERE person_id = ?1 AND lower(trim(name)) IN
+           (SELECT lower(trim(name)) FROM associations WHERE person_id = ?2)`
+      )
+      .run(sourceId, targetId);
+    if (sameClub.changes > 0) {
+      console.warn(
+        `[Database] Merge dropped ${sameClub.changes} club row(s) the survivor already lists`
+      );
+    }
+    database
+      .prepare('UPDATE associations SET person_id = ? WHERE person_id = ?')
+      .run(targetId, sourceId);
 
     // 3. Delete the source person. Exactly one fiche goes, or the whole merge rolls back: a
     // log row for a fiche that never existed would be a record of nothing.
@@ -374,10 +409,17 @@ export function mergePeople(
     if (removed.changes !== 1) {
       throw new MergePersonNotFoundError(sourceId);
     }
-    database
+    const logged = database
       .prepare('INSERT INTO merge_log (merged_by, removed_id, kept_id) VALUES (?, ?, ?)')
       .run(mergedBy, sourceId, targetId);
-    console.debug(`[Database] Merge of ${sourceId} into ${targetId} recorded for ${mergedBy}`);
+    // The row's id, not the fiches': an id is a name slug or a MiConnect subject, and the row
+    // already says which fiches it joined.
+    console.debug(`[Database] Merge recorded as merge_log row ${logged.lastInsertRowid}`);
+
+    // A merge moves links the add path checked one by one, without re-checking them together: the
+    // survivor may now hold more godparents of a type than the rules allow, or sit on a cycle. The
+    // merge keeps them (deleting a person's link is the admin's call) and says so, in one line.
+    reportBrokenGraphRules(targetId);
 
     // 4. Apply the chosen identity to the survivor (only when resolving a
     // conflict). Re-format to keep the "NOM"/"Prenom" display convention.
@@ -392,6 +434,250 @@ export function mergePeople(
         );
     }
   })();
+}
+
+/** A SQLite UNIQUE (or PRIMARY KEY) violation, by its code - never by its message. */
+function isUniqueViolation(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  return code === 'SQLITE_CONSTRAINT_UNIQUE' || code === 'SQLITE_CONSTRAINT_PRIMARYKEY';
+}
+
+/**
+ * After a merge, count the graph rules the survivor `personId` now breaks - a type with more than
+ * {@link MAX_PARRAINS} godparents or {@link MAX_FILLOTS} godchildren, a cycle through it - and log them in ONE warn line (counts only,
+ * no fiche id: an id is a name slug or a subject). Returns the count.
+ */
+function reportBrokenGraphRules(personId: string): number {
+  const database = getDatabase();
+  const overMax = (
+    database
+      .prepare('SELECT type, COUNT(*) AS n FROM relationships WHERE target_id = ? GROUP BY type')
+      .all(personId) as { type: string; n: number }[]
+  ).filter((r) => isRelationKind(r.type) && r.n > MAX_PARRAINS[r.type]).length;
+  const overFillots = (
+    database
+      .prepare('SELECT type, COUNT(*) AS n FROM relationships WHERE source_id = ? GROUP BY type')
+      .all(personId) as { type: string; n: number }[]
+  ).filter((r) => isRelationKind(r.type) && r.n > MAX_FILLOTS[r.type]).length;
+  const children = database
+    .prepare('SELECT target_id FROM relationships WHERE source_id = ?')
+    .all(personId) as { target_id: string }[];
+  const cycle = children.some((c) => canReach(c.target_id, personId)) ? 1 : 0;
+  const broken = overMax + overFillots + cycle;
+  if (broken > 0) {
+    console.warn(
+      `[Database] Merge left ${broken} broken graph rule(s) on the survivor: ` +
+        `types over the godparent maximum=${overMax}, over the godchild maximum=${overFillots}, cycle=${cycle}`
+    );
+  }
+  return broken;
+}
+
+/**
+ * Give fiche `oldId` the id `newId`, and every row that names it - inside the caller's
+ * transaction. The foreign keys have no `ON UPDATE CASCADE`, so they are deferred to the COMMIT
+ * (`defer_foreign_keys`, reset by it) while the references follow. `merge_log` rows that name the
+ * fiche follow it too: the log describes fiches, and this is the same fiche.
+ */
+function rekeyPerson(oldId: string, newId: string): void {
+  const database = getDatabase();
+  database.exec('PRAGMA defer_foreign_keys = ON');
+  database.prepare('UPDATE people SET id = ? WHERE id = ?').run(newId, oldId);
+  database.prepare('UPDATE relationships SET source_id = ? WHERE source_id = ?').run(newId, oldId);
+  database.prepare('UPDATE relationships SET target_id = ? WHERE target_id = ?').run(newId, oldId);
+  database.prepare('UPDATE associations SET person_id = ? WHERE person_id = ?').run(newId, oldId);
+  database.prepare('UPDATE sessions SET person_id = ? WHERE person_id = ?').run(newId, oldId);
+  database.prepare('UPDATE people SET created_by = ? WHERE created_by = ?').run(newId, oldId);
+  // The pair stays canonical (a_id < b_id).
+  database
+    .prepare(
+      `INSERT OR IGNORE INTO ignored_merge_pairs (a_id, b_id)
+       SELECT CASE WHEN other < ?1 THEN other ELSE ?1 END, CASE WHEN other < ?1 THEN ?1 ELSE other END
+         FROM (SELECT CASE WHEN a_id = ?2 THEN b_id ELSE a_id END AS other
+                 FROM ignored_merge_pairs WHERE a_id = ?2 OR b_id = ?2)`
+    )
+    .run(newId, oldId);
+  database.prepare('DELETE FROM ignored_merge_pairs WHERE a_id = ?1 OR b_id = ?1').run(oldId);
+  database.prepare('UPDATE merge_log SET removed_id = ? WHERE removed_id = ?').run(newId, oldId);
+  database.prepare('UPDATE merge_log SET kept_id = ? WHERE kept_id = ?').run(newId, oldId);
+  database.prepare('UPDATE merge_log SET merged_by = ? WHERE merged_by = ?').run(newId, oldId);
+}
+
+// ============================================
+// ALUMNI MERGE (Canari D52-D54)
+// ============================================
+
+/** The reserved `merge_log.merged_by` of a merge Canari's Alumni merge asked for: no admin decided it. */
+export const ALUMNI_MERGE_ACTOR = 'alumni-merge';
+
+/** What Sky answers it did, in Canari's words (D53), plus `erased` for the `erase` mode. */
+export type AlumniMergeOutcome = 'absent' | 'transferred' | 'merged' | 'erased';
+
+/**
+ * Every table of `sky.db`, by what an Alumni merge does to it. A table that names a person must be in
+ * one of the first three lists; `tests/alumni-merge.bun.ts` walks the live schema and fails on a table
+ * in none, so a new table is classified before it can be forgotten by a merge.
+ */
+export const ALUMNI_MERGE_TABLES = {
+  /** Moved onto the target (or kept on the record, which becomes the target's). */
+  transferred: ['people', 'relationships', 'associations'],
+  /** Rows naming the duplicate are deleted. */
+  erased: ['sessions', 'pending_links', 'handoff_redemptions', 'ignored_merge_pairs'],
+  /** The record that a merge happened (`merge_log`, ids only): appended, its ids following a re-keyed fiche. */
+  appended: ['merge_log'],
+  /** Names no person. */
+  unrelated: ['metadata', 'sqlite_sequence'],
+} as const;
+
+/** The result of {@link applyAlumniMerge}: the outcome, and the privilege it dropped, if any. */
+export interface AlumniMergeResult {
+  outcome: AlumniMergeOutcome;
+  /** The duplicate's role when it was not carried onto the target (`admin`), else null. */
+  droppedRole: string | null;
+  /** Whether a fiche or a link changed: the star map's positions are then recomputed. */
+  graphChanged: boolean;
+}
+
+/**
+ * THE ALUMNI MERGE'S SKY HALF (Canari's profiles-and-access D52-D54), ONE transaction: the account
+ * linked to the duplicate's subject `dup` is transferred to the target's subject `target` (absent in
+ * the `erase` mode: the target was erased in Canari in the meantime), then
+ * everything else naming the duplicate is erased.
+ *
+ * - No record under `dup` -> `absent`. This is also the answer of a retry after a success: the
+ *   first call left no record under `dup`, so nothing is ever transferred twice (idempotence from
+ *   the state, not from a ledger).
+ * - `transfer`, no record under `target` -> the duplicate's record takes `target` as its `auth_sub`
+ *   (the record IS the person, its graph and role stay): `transferred`.
+ * - `transfer`, a record under `target` -> {@link mergePeople}(duplicate, target): its links and
+ *   clubs move, the record goes, `merge_log` names {@link ALUMNI_MERGE_ACTOR}; the duplicate's role is
+ *   NOT carried (a privilege belongs to the account it was granted to): `merged`.
+ * - `erase` -> the duplicate's account is closed: a record with no link and no club is deleted, one
+ *   in the graph becomes a placeholder again (`auth_sub`, `role`, `formation`, `last_login`
+ *   cleared - the godparent links are other people's too): `erased`.
+ *
+ * In every case but `absent`, the duplicate's sessions, its pending link choices, its handoff
+ * redemptions and (for a deleted record) its ignored merge pairs are deleted in the same transaction.
+ */
+export function applyAlumniMerge(
+  input: { mode: 'transfer'; dup: string; target: string } | { mode: 'erase'; dup: string }
+): AlumniMergeResult {
+  const database = getDatabase();
+  return database.transaction((): AlumniMergeResult => {
+    const result = applyAlumniMergeRows(input);
+    // A fiche still KEYED by the duplicate's subject but no longer linked to it (an admin cleared
+    // its `auth_sub` earlier, or the target's key was taken): a placeholder, keyed by its name as
+    // every placeholder is. Checked after every outcome, so a replay finds none - from the state.
+    const stray = rekeyStraySubjectFiche(input.dup);
+    return { ...result, graphChanged: result.outcome !== 'absent' || stray };
+  })();
+}
+
+/**
+ * Re-key fiche `id` to a `prenom.nom` slug ({@link generatePersonId}, which settles a collision with
+ * `.promo` then `.idx`), inside the caller's transaction. Returns the new id.
+ */
+function rekeyToSlug(id: string): string {
+  const named = getDatabase()
+    .prepare('SELECT first_name, last_name, level FROM people WHERE id = ?')
+    .get(id) as { first_name: string; last_name: string; level: number | null };
+  const slug = generatePersonId(named.first_name, named.last_name, named.level);
+  rekeyPerson(id, slug);
+  return slug;
+}
+
+/** The step of {@link applyAlumniMerge} that re-keys a fiche still keyed by `dup`. */
+function rekeyStraySubjectFiche(dup: string): boolean {
+  const stray = getDatabase().prepare('SELECT 1 FROM people WHERE id = ?').get(dup);
+  if (!stray) {
+    return false;
+  }
+  rekeyToSlug(dup);
+  console.warn(
+    '[ALUMNI_MERGE] a fiche keyed by the duplicate subject and not linked to it was re-keyed to its name'
+  );
+  return true;
+}
+
+/** {@link applyAlumniMerge}'s writes on the duplicate's account, inside its transaction. */
+function applyAlumniMergeRows(
+  input: { mode: 'transfer'; dup: string; target: string } | { mode: 'erase'; dup: string }
+): Omit<AlumniMergeResult, 'graphChanged'> {
+  const { dup } = input;
+  const database = getDatabase();
+  {
+    const duplicate = database
+      .prepare('SELECT id, role FROM people WHERE auth_sub = ?')
+      .get(dup) as { id: string; role: string } | null;
+    if (!duplicate) {
+      return { outcome: 'absent', droppedRole: null };
+    }
+
+    // What names the duplicate's SUBJECT goes whatever happens to its record.
+    database.prepare('DELETE FROM sessions WHERE person_id = ?').run(duplicate.id);
+    database.prepare('DELETE FROM pending_links WHERE sub = ?').run(dup);
+    database.prepare('DELETE FROM handoff_redemptions WHERE sub = ?').run(dup);
+
+    if (input.mode === 'erase') {
+      const inGraph =
+        countPersonRelations(duplicate.id) > 0 ||
+        (
+          database
+            .prepare('SELECT COUNT(*) AS n FROM associations WHERE person_id = ?')
+            .get(duplicate.id) as { n: number }
+        ).n > 0;
+      if (inGraph) {
+        database
+          .prepare(
+            `UPDATE people SET auth_sub = NULL, role = 'user', formation = NULL, last_login = NULL,
+               updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+          )
+          .run(duplicate.id);
+        // A placeholder is keyed by its name (`prenom.nom`), as every placeholder is: the subject
+        // of an account that no longer exists does not stay as its key.
+        if (duplicate.id === dup) {
+          rekeyToSlug(dup);
+        }
+      } else {
+        database
+          .prepare('DELETE FROM ignored_merge_pairs WHERE a_id = ? OR b_id = ?')
+          .run(duplicate.id, duplicate.id);
+        database.prepare('DELETE FROM people WHERE id = ?').run(duplicate.id);
+      }
+      return { outcome: 'erased', droppedRole: duplicate.role === 'user' ? null : duplicate.role };
+    }
+
+    const { target } = input;
+    const kept = database.prepare('SELECT id FROM people WHERE auth_sub = ?').get(target) as {
+      id: string;
+    } | null;
+    if (!kept) {
+      database
+        .prepare('UPDATE people SET auth_sub = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+        .run(target, duplicate.id);
+      // A record the duplicate's sign-in created is KEYED by its subject: it takes the target's,
+      // as the target's own sign-in would have keyed it.
+      if (duplicate.id === dup) {
+        if (database.prepare('SELECT 1 FROM people WHERE id = ?').get(target)) {
+          // Another fiche holds that key (one an admin unlinked from the target): the record is
+          // keyed by its name instead - never left under the duplicate's subject.
+          console.error(
+            '[ALUMNI_MERGE] a fiche is already keyed by the target subject; the record is keyed by its name'
+          );
+          rekeyToSlug(dup);
+        } else {
+          rekeyPerson(dup, target);
+        }
+      }
+      return { outcome: 'transferred', droppedRole: null };
+    }
+
+    database
+      .prepare('DELETE FROM ignored_merge_pairs WHERE a_id = ? OR b_id = ?')
+      .run(duplicate.id, duplicate.id);
+    mergePeople(duplicate.id, kept.id, undefined, ALUMNI_MERGE_ACTOR);
+    return { outcome: 'merged', droppedRole: duplicate.role === 'user' ? null : duplicate.role };
+  }
 }
 
 // ============================================
