@@ -127,3 +127,97 @@ describe('getMergeSuggestions', () => {
     expect(database.getMergeSuggestions().length).toBeGreaterThan(0);
   });
 });
+
+/** How many scans really ran while `fn` ran. */
+function scansDuring(fn: () => void): number {
+  const before = database.mergeSuggestionsStats.recomputes;
+  fn();
+  return database.mergeSuggestionsStats.recomputes - before;
+}
+
+describe('the cache is real, and keyed on the inputs only', () => {
+  it('scans once for any number of calls with no write, and once more after a write', () => {
+    add('a', 'Jean', 'Dupont', 2020, null);
+    add('b', 'Jean', 'Dupond', 2020, null);
+    expect(scansDuring(() => database.getMergeSuggestions())).toBe(1);
+    expect(
+      scansDuring(() => {
+        database.getMergeSuggestions();
+        database.getMergeSuggestions(1);
+      })
+    ).toBe(0);
+
+    add('c', 'Jean', 'Dupon', 2020, null);
+    expect(
+      scansDuring(() => {
+        database.getMergeSuggestions();
+        database.getMergeSuggestions();
+      })
+    ).toBe(1);
+
+    expect(scansDuring(() => database.ignoreMergePair('a', 'b'))).toBe(0);
+    expect(scansDuring(() => database.getMergeSuggestions())).toBe(1);
+  });
+
+  it('keeps the cache through session and pending-link writes, which no suggestion reads', () => {
+    add('a', 'Jean', 'Dupont', 2020, null);
+    add('b', 'Jean', 'Dupond', 2020, null);
+    database.getMergeSuggestions();
+
+    expect(
+      scansDuring(() => {
+        const { token } = database.createSession('a');
+        database.getMergeSuggestions();
+        database.deleteExpiredSessions();
+        database.deleteSession(token);
+        const pending = database.createPendingLink({
+          sub: 's',
+          firstName: 'X',
+          lastName: 'Y',
+          level: 2020,
+          formation: 'ICM',
+          role: 'user',
+        } as Parameters<Db['createPendingLink']>[0]);
+        database.deletePendingLink(pending);
+        database.deleteExpiredPendingLinks();
+        database.getMergeSuggestions();
+      })
+    ).toBe(0);
+
+    // ... and a write to an input right after them is still seen (the subtraction is exact).
+    add('c', 'Jean', 'Dupon', 2020, null);
+    expect(scansDuring(() => database.getMergeSuggestions())).toBe(1);
+    expect(database.getMergeSuggestions()).toHaveLength(3);
+  });
+});
+
+describe('the scan is bounded by the length window, not the roster squared', () => {
+  it('visits exactly the pairs within the tolerance of each other, a fraction of n(n-1)/2', () => {
+    // Names of spread-out lengths: 1200 people, lengths 6..~30.
+    const n = 1200;
+    // One transaction: 1200 single-row commits are seconds of fsync and made this test time out.
+    database.getDatabase().transaction(() => {
+      for (let i = 0; i < n; i++) {
+        const first = 'a'.repeat(1 + (i % 7)) + String(i);
+        const last = 'b'.repeat(1 + ((i * 3) % 11)) + 'x'.repeat(i % 5);
+        add('p' + i, first, last, 2000 + (i % 20), null);
+      }
+    })();
+    database.getMergeSuggestions();
+
+    const keys = (
+      database.getDatabase().prepare('SELECT first_name f, last_name l FROM people').all() as {
+        f: string;
+        l: string;
+      }[]
+    ).map((r) => fmt.nameKey(r.l, r.f).length);
+    let expected = 0;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        if (Math.abs(keys[i] - keys[j]) <= fmt.NAME_MATCH_MAX_DISTANCE) expected++;
+      }
+    }
+    expect(database.mergeSuggestionsStats.pairsVisited).toBe(expected);
+    expect(expected).toBeLessThan((n * (n - 1)) / 2 / 3);
+  });
+});
