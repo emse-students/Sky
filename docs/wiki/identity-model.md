@@ -101,16 +101,23 @@ the duplicate's subject owns onto the target's subject, then erases the rest, in
 - **The outcomes** (`200 { outcome }`):
   - no record under `dup` -> `absent`;
   - no record under `target` -> the duplicate's record takes `target` as its `auth_sub`: the record
-    IS the person, its graph and its role stay -> `transferred`;
+    IS the person, its graph and its role stay; a record the duplicate's sign-in created is KEYED by
+    its subject, so its `id` becomes `target` too, every reference following it (`rekeyPerson`,
+    foreign keys deferred to the COMMIT) -> `transferred`;
   - a record under `target` -> `mergePeople(duplicate, target, undefined, 'alumni-merge')`: the
-    links and the clubs (`associations`) move, a link between the two records is dropped (it would
-    be a self-loop), `merge_log` names the reserved actor `alumni-merge`, and the duplicate's role
-    is NOT carried (a privilege belongs to the account it was granted to; a dropped one is logged)
-    -> `merged`;
+    links and the clubs (`associations`) move - a club the survivor already lists is not listed
+    twice, a link the survivor already has (a UNIQUE collision, and only that) is dropped, a link
+    between the two records is dropped (it would be a self-loop) - `merge_log` names the reserved
+    actor `alumni-merge` and, as for every merge, the removed fiche's id (the duplicate's subject
+    when its sign-in created it: the record that the merge happened), and the duplicate's role is
+    NOT carried (a privilege belongs to the account it was granted to; a dropped one is logged).
+    The links are not re-checked together: the survivor may hold more godparents of a type than the
+    rules allow, or sit on a cycle - kept, and counted in one warn line -> `merged`;
   - `mode: erase` (the target was erased in Canari in the meantime; the token names none) -> the duplicate's account is closed: a
-    record with no link and no club is deleted, one in the graph becomes a placeholder again
-    (`auth_sub`, `role`, `formation`, `last_login` cleared; the links are other people's too) ->
-    `erased`.
+    record with no link and no club is deleted, one in the graph becomes a NAMED placeholder again
+    (`auth_sub`, `role`, `formation`, `last_login` cleared, its name kept: the links are other
+    people's too), keyed by a `prenom.nom` slug like every placeholder when its `id` was the
+    subject -> `erased`.
 
   In every case but `absent`, the duplicate's `sessions`, `pending_links` and
   `handoff_redemptions` are deleted in the same transaction (and its `ignored_merge_pairs` when its
@@ -124,7 +131,8 @@ the duplicate's subject owns onto the target's subject, then erases the rest, in
   `503 keys_unavailable` (error); the duplicate equal to the target `409 { code:
   'ALUMNI_MERGE_SAME_SUBJECT' }`, which Canari blocks rather than retries. No 5xx answers a state.
 - **Logs**: `[ALUMNI_MERGE]` at entry, at each refusal and at the outcome, with the `jti` and the
-  first 8 characters of each subject - never a name, never the token.
+  first 8 characters of each subject; `mergePeople`'s lines carry counts and link types only -
+  never a name, a fiche id or the token.
 
 ## Data ownership
 

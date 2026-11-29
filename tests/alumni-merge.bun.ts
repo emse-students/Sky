@@ -8,8 +8,12 @@
  * Pinned: the three outcomes and the `erase` mode (its token carries no `target`); a replay answers `absent` and changes nothing;
  * `mergePeople` keeps the clubs and drops a link between the two fiches; the role is never carried;
  * every table of the schema is classified (a new one fails here); the token refused when absent,
- * expired, of another audience, of another `typ`, or when the trust is unset; no subject is logged
- * whole.
+ * expired, of another audience, of another `typ`, or when the trust is unset, and answered 503 when
+ * Canari's keys cannot be fetched; no subject, fiche id or name is logged. After the review of
+ * 2026-11-29: a fiche keyed by the duplicate's subject is re-keyed (the target's subject on a
+ * transfer, a `prenom.nom` slug on an erase), so `people.id` keeps no trace of it; `mergePeople`
+ * keeps one row per club, drops a link the survivor already has (only on a UNIQUE violation), and
+ * reports the graph rules the survivor breaks.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import fs from 'node:fs';
@@ -157,13 +161,18 @@ function seedDuplicateAccount(id = DUP): void {
 function traceOfDuplicateSubject(): number {
   return (
     rows<{ n: number }>(
-      `SELECT (SELECT COUNT(*) FROM people WHERE auth_sub = ?1)
+      `SELECT (SELECT COUNT(*) FROM people WHERE auth_sub = ?1 OR id = ?1)
+            + (SELECT COUNT(*) FROM relationships WHERE source_id = ?1 OR target_id = ?1)
+            + (SELECT COUNT(*) FROM associations WHERE person_id = ?1)
             + (SELECT COUNT(*) FROM pending_links WHERE sub = ?1)
             + (SELECT COUNT(*) FROM handoff_redemptions WHERE sub = ?1) AS n`,
       DUP
     )[0]?.n ?? -1
   );
 }
+
+/** The trace of {@link seedDuplicateAccount} left as it is: its fiche, club, pending link, redemption. */
+const UNTOUCHED_TRACE = 4;
 
 beforeEach(() => {
   logged.length = 0;
@@ -183,12 +192,14 @@ describe('the transfer', () => {
 
     expect(answer).toEqual({ status: 200, body: { outcome: 'transferred' } });
     const [record] = rows<{ id: string; auth_sub: string; role: string }>(
-      'SELECT id, auth_sub, role FROM people WHERE id = ?',
-      DUP
+      'SELECT id, auth_sub, role FROM people WHERE auth_sub = ?',
+      TARGET
     );
-    // The record IS the person: its graph and role stay, its subject is the target's.
-    expect(record).toEqual({ id: DUP, auth_sub: TARGET, role: 'admin' });
-    expect(rows('SELECT 1 FROM relationships WHERE target_id = ?', DUP)).toHaveLength(1);
+    // The record IS the person: its graph and role stay, its subject - and its key, since the
+    // duplicate's sign-in keyed it by its subject - are the target's.
+    expect(record).toEqual({ id: TARGET, auth_sub: TARGET, role: 'admin' });
+    expect(rows('SELECT 1 FROM relationships WHERE target_id = ?', TARGET)).toHaveLength(1);
+    expect(rows('SELECT person_id FROM associations')).toEqual([{ person_id: TARGET }]);
     expect(rows('SELECT 1 FROM sessions')).toHaveLength(0);
     expect(traceOfDuplicateSubject()).toBe(0);
   });
@@ -273,6 +284,71 @@ describe('the transfer', () => {
   });
 });
 
+describe('mergePeople, as the alumni merge drives it', () => {
+  it('keeps ONE row per club when both fiches list it', async () => {
+    seedDuplicateAccount();
+    addPerson('kept', TARGET);
+    db().prepare("INSERT INTO associations (person_id, name) VALUES ('kept', ' bde ')").run();
+    db().prepare("INSERT INTO associations (person_id, name) VALUES (?, 'Cercle')").run(DUP);
+
+    expect((await call(await mint())).body).toEqual({ outcome: 'merged' });
+    expect(rows('SELECT person_id, name FROM associations ORDER BY name')).toEqual([
+      { person_id: 'kept', name: ' bde ' },
+      { person_id: 'kept', name: 'Cercle' },
+    ]);
+  });
+
+  it('drops a link the survivor already has (a UNIQUE collision), and keeps the rest', async () => {
+    seedDuplicateAccount();
+    addPerson('kept', TARGET);
+    link('godparent', DUP);
+    link('godparent', 'kept');
+    link(DUP, 'godchild');
+
+    expect((await call(await mint())).body).toEqual({ outcome: 'merged' });
+    expect(rows('SELECT source_id, target_id, type FROM relationships ORDER BY source_id')).toEqual(
+      [
+        { source_id: 'godparent', target_id: 'kept', type: 'parrainage' },
+        { source_id: 'kept', target_id: 'godchild', type: 'parrainage' },
+      ]
+    );
+    expect(logged.some((l) => l.includes('dropped a duplicate incoming parrainage link'))).toBe(
+      true
+    );
+  });
+
+  it('rolls back on a failure that is not a duplicate, deleting no link', async () => {
+    seedDuplicateAccount();
+    addPerson('kept', TARGET);
+    link('godparent', DUP);
+    db().exec(
+      "CREATE TRIGGER refuse_move BEFORE UPDATE ON relationships BEGIN SELECT RAISE(ABORT, 'refused'); END"
+    );
+    try {
+      await expect(call(await mint())).rejects.toThrow();
+    } finally {
+      db().exec('DROP TRIGGER refuse_move');
+    }
+    expect(rows('SELECT source_id, target_id FROM relationships')).toEqual([
+      { source_id: 'godparent', target_id: DUP },
+    ]);
+    expect(rows('SELECT 1 FROM people WHERE id = ?', DUP)).toHaveLength(1);
+  });
+
+  it('reports, in one line, the graph rules the survivor now breaks', async () => {
+    seedDuplicateAccount();
+    addPerson('kept', TARGET);
+    addPerson('other-godparent', null);
+    link('godparent', DUP);
+    link('other-godparent', 'kept');
+    expect((await call(await mint())).body).toEqual({ outcome: 'merged' });
+    const lines = logged.filter((l) => l.includes('broken graph rule'));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('types over the godparent maximum=1');
+    expect(lines[0]).toContain('cycle=0');
+  });
+});
+
 describe('the erase-only mode (the target was erased in the meantime)', () => {
   it('turns a record in the graph back into a placeholder: erased', async () => {
     seedDuplicateAccount();
@@ -281,10 +357,16 @@ describe('the erase-only mode (the target was erased in the meantime)', () => {
     const answer = await call(await mint({ mode: 'erase' }));
 
     expect(answer).toEqual({ status: 200, body: { outcome: 'erased' } });
+    // A named placeholder, keyed by its name as every placeholder is: no longer by the subject.
     expect(
-      rows('SELECT auth_sub, role, formation, last_login FROM people WHERE id = ?', DUP)
-    ).toEqual([{ auth_sub: null, role: 'user', formation: null, last_login: null }]);
-    expect(rows('SELECT 1 FROM relationships WHERE target_id = ?', DUP)).toHaveLength(1);
+      rows(
+        'SELECT id, auth_sub, role, formation, last_login FROM people WHERE id = ?',
+        'bea.martin'
+      )
+    ).toEqual([
+      { id: 'bea.martin', auth_sub: null, role: 'user', formation: null, last_login: null },
+    ]);
+    expect(rows('SELECT 1 FROM relationships WHERE target_id = ?', 'bea.martin')).toHaveLength(1);
     expect(rows('SELECT 1 FROM people WHERE auth_sub = ?', TARGET)).toHaveLength(0);
     expect(traceOfDuplicateSubject()).toBe(0);
     expect(rows('SELECT 1 FROM sessions')).toHaveLength(0);
@@ -302,7 +384,7 @@ describe('the erase-only mode (the target was erased in the meantime)', () => {
     seedDuplicateAccount();
     expect((await call(await mint({ mode: 'erase', target: TARGET }))).status).toBe(401);
     expect((await call(await mint({ mode: 'transfer', target: null }))).status).toBe(401);
-    expect(traceOfDuplicateSubject()).toBe(3);
+    expect(traceOfDuplicateSubject()).toBe(UNTOUCHED_TRACE);
   });
 
   it('refuses a token without a mode (no default)', async () => {
@@ -311,7 +393,7 @@ describe('the erase-only mode (the target was erased in the meantime)', () => {
       status: 401,
       body: { outcome: 'invalid' },
     });
-    expect(traceOfDuplicateSubject()).toBe(3);
+    expect(traceOfDuplicateSubject()).toBe(UNTOUCHED_TRACE);
   });
 
   it('refuses an unknown mode', async () => {
@@ -332,7 +414,7 @@ describe('the authentication', () => {
     seedDuplicateAccount();
     const answer = await call(overrides === null ? null : await mint(overrides));
     expect(answer).toEqual({ status: 401, body: { outcome } });
-    expect(traceOfDuplicateSubject()).toBe(3);
+    expect(traceOfDuplicateSubject()).toBe(UNTOUCHED_TRACE);
   });
 
   it('refuses a token signed by another key', async () => {
@@ -351,7 +433,19 @@ describe('the authentication', () => {
       .setProtectedHeader({ alg: 'ES256', typ: 'canari-merge+jwt', kid: 'test' })
       .sign(other.privateKey);
     expect((await call(forged)).status).toBe(401);
-    expect(traceOfDuplicateSubject()).toBe(3);
+    expect(traceOfDuplicateSubject()).toBe(UNTOUCHED_TRACE);
+  });
+
+  it("answers 503 keys_unavailable when Canari's keys cannot be fetched, and changes nothing", async () => {
+    seedDuplicateAccount();
+    const answer = await call(await mint(), {
+      issuer: ISSUER,
+      keys: async () => {
+        throw new Error('ECONNREFUSED');
+      },
+    });
+    expect(answer).toEqual({ status: 503, body: { outcome: 'keys_unavailable' } });
+    expect(traceOfDuplicateSubject()).toBe(UNTOUCHED_TRACE);
   });
 
   it('refuses every call with 503 when the trust is not configured', async () => {
@@ -360,7 +454,7 @@ describe('the authentication', () => {
       status: 503,
       body: { outcome: 'not_configured' },
     });
-    expect(traceOfDuplicateSubject()).toBe(3);
+    expect(traceOfDuplicateSubject()).toBe(UNTOUCHED_TRACE);
   });
 
   it('blocks a call whose duplicate is its target (409, typed)', async () => {
@@ -393,10 +487,24 @@ describe('what the merge touches', () => {
     expect(tables.filter((t) => !classified.includes(t))).toEqual([]);
   });
 
-  it('logs no subject whole', async () => {
+  it('logs no subject whole, no fiche id and no name', async () => {
     seedDuplicateAccount();
-    await call(await mint());
-    expect(logged.length).toBeGreaterThan(0);
-    expect(logged.some((l) => l.includes(DUP) || l.includes(TARGET))).toBe(false);
+    addPerson('zoe.bernard', TARGET);
+    addPerson('alex.durand', null);
+    addPerson('chloe.petit', null);
+    // Every warn line of a merge fires: a duplicate link each way, a shared club, a broken rule.
+    link('alex.durand', DUP);
+    link('alex.durand', 'zoe.bernard');
+    link(DUP, 'chloe.petit');
+    link('zoe.bernard', 'chloe.petit');
+    link('chloe.petit', 'zoe.bernard', 'adoption');
+    db().prepare("INSERT INTO associations (person_id, name) VALUES ('zoe.bernard', 'BDE')").run();
+    expect((await call(await mint())).body).toEqual({ outcome: 'merged' });
+    expect(logged.some((l) => l.includes('dropped a duplicate outgoing'))).toBe(true);
+    expect(logged.some((l) => l.includes('club row'))).toBe(true);
+    expect(logged.some((l) => l.includes('broken graph rule'))).toBe(true);
+    for (const secret of [DUP, TARGET, 'alex.durand', 'chloe.petit', 'zoe.bernard', 'Martin']) {
+      expect(logged.filter((l) => l.includes(secret))).toEqual([]);
+    }
   });
 });

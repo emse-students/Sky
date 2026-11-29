@@ -33,9 +33,14 @@ their own godparent or godchild. These people never agreed to anything, which is
 so and gives the removal route. Removal is an admin action (`/admin/people`, delete the record).
 
 **An Alumni duplicate account is erased by Canari's merge**: when MiConnect folds a duplicate into
-the person's real account, Canari calls Sky, which moves the duplicate's record onto the real
-subject and deletes its sessions, pending link choices and handoff redemptions in one transaction -
-no account is left under a subject that no longer signs in
+the person's real account, Canari calls Sky, and in one transaction its sessions, pending link
+choices and handoff redemptions are deleted, and its record is either moved onto the real subject
+(`auth_sub`, and its `id` when its sign-in created it), merged into the real account's record (its
+links and clubs moved, the record deleted), or - when the real account was erased in the meantime -
+deleted, or kept as a named placeholder, keyed by its name, when other people's godparent links
+point at it. No account is left under a subject that no longer signs in; the one trace kept is the
+`merge_log` row of a merge, which names the removed fiche's id - the duplicate's subject when its
+sign-in created the fiche - as the record that the merge happened
 ([identity-model.md](identity-model.md#the-alumni-merge-canari-d52-d54)).
 
 Hosting: the school's shared server, administered with the DSI. Recipients: signed-in ICM students
