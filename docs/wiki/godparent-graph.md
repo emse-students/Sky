@@ -81,7 +81,10 @@ A warning is not a refusal and not an error message to parse:
   pair twice - and the person sheet, keyed by the godparent's id, threw `each_key_duplicate` and drew
   nothing. The sheet now keys a link by `relationKey` = `(id1, id2, type)`, the table's own identity,
   and `check-db-integrity.js` reports a pair linked twice or a self-link.
-- `createRelationship` (raw `INSERT`, no check): used by no route, tooling primitive.
+- `createRelationship` (bulk tooling primitive, used by no route): no promo, cap or cycle check, but
+  it skips, with a warn, a link whose pair is already held in any type, and a self-link.
+- `POST /api/admin/import` (a whole database file): `check-db-integrity.js` refuses a file holding a
+  pair linked twice or a self-link, and the import restores its backup.
 - `PUT`/`DELETE /api/relatives/[id]` and the admin people routes edit identities or delete
   records and edges; they never create a link.
 

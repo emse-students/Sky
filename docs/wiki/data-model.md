@@ -42,10 +42,16 @@ The directed godparent graph. `source_id` is the godparent (parrain),
 | `type` TEXT                   | `'parrainage'` (official) or `'adoption'` |
 | `created_at`                  | timestamp                                 |
 
-`UNIQUE(source_id, target_id, type)` prevents exact duplicates. It is WEAKER than the rule the code
-keeps - one edge per `(source, target)` pair whatever its type, never a self-link - which
-`addParrainage` and `mergePeople` enforce and `check-db-integrity.js` reports. A unique index on
-`(source_id, target_id)` would make it structural, once production holds no such pair. The business rules
+`UNIQUE(source_id, target_id, type)` prevents exact duplicates. The rule the code keeps is
+stronger - one edge per `(source, target)` pair whatever its type, never a self-link - and since
+2026-11-29 the schema holds it too: the unique index `idx_relationships_pair` on
+`(source_id, target_id)`. `schema.sql` carries it for a new database; an existing one gets it from
+`ensureOneLinkPerPair` at open, the lazy-migration pattern of `merge_log`. A database that still
+holds a pair linked twice does NOT crash at startup: each such pair is logged as an error naming
+its link rows and types, the index waits, and the next open retries once the rows are repaired.
+`addParrainage`, `mergePeople` and the bulk primitive `createRelationship` keep the rule in code,
+and `check-db-integrity.js` refuses an imported file that breaks it (the one pair production held,
+repaired 2026-11-29, came from a bulk import of 2026-09-27). The business rules
 (maxima 1/1/3/2, no cycle) are enforced in code, not by the schema; see
 [godparent-graph.md](godparent-graph.md).
 

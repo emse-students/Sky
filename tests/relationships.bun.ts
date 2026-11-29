@@ -6,7 +6,7 @@
  *
  * Run by `bun test` (`bun run test:db`): the database module opens `bun:sqlite`.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'bun:test';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, spyOn } from 'bun:test';
 import type { RequestEvent } from '@sveltejs/kit';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -218,5 +218,101 @@ describe('POST /api/relationships contract', () => {
     const res = await post(request({ type: 'parrainage', role: 'fillot', targetId: 'f' }));
     expect(res.status).toBe(200);
     expect(linkCount()).toBe(1);
+  });
+});
+
+describe('one link per pair of fiches, whatever its type', () => {
+  /** A raw row, as an import or an old database holds it - no rule on the way in. */
+  function rawLink(source: string, target: string, type: string): void {
+    database
+      .getDatabase()
+      .prepare('INSERT INTO relationships (source_id, target_id, type) VALUES (?, ?, ?)')
+      .run(source, target, type);
+  }
+
+  function pairIndexExists(): boolean {
+    return (
+      database
+        .getDatabase()
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?")
+        .get(database.RELATIONSHIP_PAIR_INDEX) != null
+    );
+  }
+
+  beforeEach(() => {
+    addPerson('p', 2023);
+    addPerson('f', 2024);
+  });
+
+  it('the bulk primitive skips a link whose pair is already held in another type, and says so', () => {
+    const warn = spyOn(console, 'warn');
+    expect(database.createRelationship({ source: 'p', target: 'f', type: 'adoption' })).toBe(true);
+
+    expect(database.createRelationship({ source: 'p', target: 'f', type: 'parrainage' })).toBe(
+      false
+    );
+
+    expect(linkCount()).toBe(1);
+    expect(
+      warn.mock.calls.some((c) =>
+        /skips a parrainage link: .* \(adoption\) already links/.test(String(c[0]))
+      )
+    ).toBe(true);
+    warn.mockRestore();
+  });
+
+  it('the bulk primitive skips a self-link', () => {
+    expect(database.createRelationship({ source: 'p', target: 'p', type: 'adoption' })).toBe(false);
+    expect(linkCount()).toBe(0);
+  });
+
+  it('the schema refuses a second link of another type to the same pair', () => {
+    expect(pairIndexExists()).toBe(true);
+    rawLink('p', 'f', 'adoption');
+    expect(() => rawLink('p', 'f', 'parrainage')).toThrow();
+  });
+
+  it('an imported database holding such a pair is refused by the integrity check', () => {
+    // The admin import runs this script on the uploaded file and restores the backup when it fails.
+    const scripts = path.join(root, 'scripts');
+    fs.mkdirSync(scripts, { recursive: true });
+    fs.copyFileSync(
+      path.join(realRoot, 'scripts', 'check-db-integrity.js'),
+      path.join(scripts, 'check-db-integrity.js')
+    );
+    const check = () =>
+      Bun.spawnSync([process.execPath, path.join(scripts, 'check-db-integrity.js')], { cwd: root });
+    expect(check().exitCode).toBe(0);
+
+    database.getDatabase().exec(`DROP INDEX ${database.RELATIONSHIP_PAIR_INDEX}`);
+    rawLink('p', 'f', 'adoption');
+    rawLink('p', 'f', 'parrainage');
+    const refused = check();
+
+    expect(refused.exitCode).toBe(1);
+    expect(refused.stderr.toString()).toContain("1 paire(s) de fiches liees plus d'une fois");
+    database.getDatabase().prepare("DELETE FROM relationships WHERE type = 'parrainage'").run();
+    expect(database.ensureOneLinkPerPair(database.getDatabase())).toBe(true);
+  });
+
+  it('a database still holding such a pair starts, names the rows, and takes the index once repaired', () => {
+    const db = database.getDatabase();
+    db.exec(`DROP INDEX ${database.RELATIONSHIP_PAIR_INDEX}`);
+    rawLink('p', 'f', 'adoption');
+    rawLink('p', 'f', 'parrainage');
+    const error = spyOn(console, 'error');
+
+    expect(database.ensureOneLinkPerPair(db)).toBe(false);
+    expect(pairIndexExists()).toBe(false);
+    expect(
+      error.mock.calls.some((c) =>
+        /rows \d+,\d+ \((adoption,parrainage|parrainage,adoption)\)/.test(String(c[0]))
+      )
+    ).toBe(true);
+    error.mockRestore();
+
+    db.prepare("DELETE FROM relationships WHERE type = 'parrainage'").run();
+    expect(database.ensureOneLinkPerPair(db)).toBe(true);
+    expect(pairIndexExists()).toBe(true);
   });
 });

@@ -96,7 +96,7 @@ describe('a sign-in after a name change in MiConnect', () => {
 
     expect(fiches()).toEqual(['sub-a Élodie Testé', 'sub-b Elodie Teste']);
     expect(
-      warn.mock.calls.some((c) => String(c[0]).includes('duplicates linked fiche(s) sub-a'))
+      warn.mock.calls.some((c) => String(c[0]).includes('a new fiche duplicates 1 linked fiche(s)'))
     ).toBe(true);
     warn.mockRestore();
   });
