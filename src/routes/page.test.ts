@@ -57,6 +57,14 @@ async function settle() {
   }
 }
 
+// The page's whole module graph is COMPILED here, once, while the file is collected - which no
+// timeout bounds. `vi.resetModules()` below drops the evaluated modules, not their compiled form, so
+// each test then only re-evaluates them (about 0.25 s). Without this line the first test's
+// `beforeEach` paid the cold Svelte and TypeScript compile of +page.svelte and everything it
+// imports (13.6 s on an idle run), queued behind the other files' compiles on the one transform
+// server every worker shares - past a minute on a busy run, and the hook timed out.
+await import('./+page.svelte');
+
 /** Mounts the home page on {@link graph} and lets the landing settle. */
 async function mountPage() {
   const Page = (await import('./+page.svelte')).default;
@@ -88,7 +96,7 @@ beforeEach(async () => {
   ({ cameraStore } = await import('#lib/stores/cameraStore.js'));
   graph = baseGraph;
   await mountPage();
-}, 60_000);
+});
 
 afterEach(() => {
   svelte.unmount(component);
