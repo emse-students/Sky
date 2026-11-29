@@ -195,11 +195,14 @@ describe('the scan is bounded by the length window, not the roster squared', () 
   it('visits exactly the pairs within the tolerance of each other, a fraction of n(n-1)/2', () => {
     // Names of spread-out lengths: 1200 people, lengths 6..~30.
     const n = 1200;
-    for (let i = 0; i < n; i++) {
-      const first = 'a'.repeat(1 + (i % 7)) + String(i);
-      const last = 'b'.repeat(1 + ((i * 3) % 11)) + 'x'.repeat(i % 5);
-      add('p' + i, first, last, 2000 + (i % 20), null);
-    }
+    // One transaction: 1200 single-row commits are seconds of fsync and made this test time out.
+    database.getDatabase().transaction(() => {
+      for (let i = 0; i < n; i++) {
+        const first = 'a'.repeat(1 + (i % 7)) + String(i);
+        const last = 'b'.repeat(1 + ((i * 3) % 11)) + 'x'.repeat(i % 5);
+        add('p' + i, first, last, 2000 + (i % 20), null);
+      }
+    })();
     database.getMergeSuggestions();
 
     const keys = (
