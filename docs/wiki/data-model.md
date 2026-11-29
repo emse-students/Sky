@@ -42,7 +42,10 @@ The directed godparent graph. `source_id` is the godparent (parrain),
 | `type` TEXT                   | `'parrainage'` (official) or `'adoption'` |
 | `created_at`                  | timestamp                                 |
 
-`UNIQUE(source_id, target_id, type)` prevents duplicates. The business rules
+`UNIQUE(source_id, target_id, type)` prevents exact duplicates. It is WEAKER than the rule the code
+keeps - one edge per `(source, target)` pair whatever its type, never a self-link - which
+`addParrainage` and `mergePeople` enforce and `check-db-integrity.js` reports. A unique index on
+`(source_id, target_id)` would make it structural, once production holds no such pair. The business rules
 (maxima 1/1/3/2, no cycle) are enforced in code, not by the schema; see
 [godparent-graph.md](godparent-graph.md).
 

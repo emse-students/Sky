@@ -17,7 +17,7 @@ vi.mock('$app/state', () => ({
   },
 }));
 
-const graph = {
+const baseGraph = {
   people: {
     me: { id: 'me', level: 2024, prenom: 'Myself', nom: 'Me' },
     p: { id: 'p', level: 2023, prenom: 'Parrain', nom: 'Par' },
@@ -28,6 +28,8 @@ const graph = {
     { source: 'me', target: 'f', type: 'parrainage' },
   ],
 };
+/** What `/api/graph` answers; a test may swap it before {@link mountPage}. */
+let graph: typeof baseGraph = baseGraph;
 const positions = { me: { x: 0, y: 0 }, p: { x: -100, y: -200 }, f: { x: 100, y: 200 } };
 
 /** A 2D context that draws nothing: jsdom has no canvas, and the page only needs to mount. */
@@ -55,6 +57,15 @@ async function settle() {
   }
 }
 
+/** Mounts the home page on {@link graph} and lets the landing settle. */
+async function mountPage() {
+  const Page = (await import('./+page.svelte')).default;
+  host = document.createElement('div');
+  document.body.appendChild(host);
+  component = svelte.mount(Page, { target: host });
+  await settle();
+}
+
 beforeEach(async () => {
   window.innerWidth = 393;
   window.innerHeight = 760;
@@ -75,11 +86,8 @@ beforeEach(async () => {
   // The runtime is re-imported too, or the page and `mount` would hold two different ones.
   svelte = await import('svelte');
   ({ cameraStore } = await import('#lib/stores/cameraStore.js'));
-  const Page = (await import('./+page.svelte')).default;
-  host = document.createElement('div');
-  document.body.appendChild(host);
-  component = svelte.mount(Page, { target: host });
-  await settle();
+  graph = baseGraph;
+  await mountPage();
 }, 60_000);
 
 afterEach(() => {
@@ -121,5 +129,24 @@ describe('home page - the member’s own sheet', () => {
     host.querySelector<HTMLButtonElement>(`button[aria-label="${m.map_me()}"]`)!.click();
     await settle();
     expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+});
+
+describe('home page - a godparent linked twice', () => {
+  it('lists a parrainage and an adoption from the same godparent, instead of aborting the sheet', async () => {
+    // Two fiches of one person ("Élodie Testé" / "Elodie Teste"), each linked to the same
+    // godparent with another kind, then merged: the survivor holds the pair twice. Keyed by the
+    // godparent's id, the list threw `each_key_duplicate` and the sheet never drew.
+    svelte.unmount(component);
+    host.remove();
+    graph = {
+      ...baseGraph,
+      relationships: [...baseGraph.relationships, { source: 'p', target: 'me', type: 'adoption' }],
+    };
+    await mountPage();
+
+    const names = [...host.querySelectorAll('.link-name')].map((n) => n.textContent);
+    expect(names).toEqual(['PAR Parrain', 'PAR Parrain', 'FIL Fillot']);
+    expect(host.querySelector('#profile-name')?.textContent).toContain('ME Myself');
   });
 });

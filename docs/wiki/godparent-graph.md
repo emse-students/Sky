@@ -72,8 +72,15 @@ A warning is not a refusal and not an error message to parse:
 
 - `POST /api/relationships` (existing target and new star, via `addParrainage` and
   `createPlaceholderAndLink`): all rules, acknowledgement accepted, as above. The only user path.
-- `mergePeople` (admin merge): re-points existing edges with `UPDATE`, no rule check, an ADMIN path
-  that may bypass; it creates no new relationship between two people.
+- `mergePeople` (admin merge): re-points existing edges with `UPDATE`, no rule check on caps or
+  promos, an ADMIN path that may bypass; it creates no new relationship between two people. It DOES
+  keep rule 4 and the no-self-link rule (`moveLinksOnMerge`, 2026-11-29): a moved edge whose pair the
+  survivor already holds, of ANY type, is dropped, and so is an edge between the two merged fiches.
+  Before, only an exact `(source, target, type)` repeat was dropped (by catching the `UNIQUE`
+  violation), so two fiches of one person given the same godparent with different kinds left that
+  pair twice - and the person sheet, keyed by the godparent's id, threw `each_key_duplicate` and drew
+  nothing. The sheet now keys a link by `relationKey` = `(id1, id2, type)`, the table's own identity,
+  and `check-db-integrity.js` reports a pair linked twice or a self-link.
 - `createRelationship` (raw `INSERT`, no check): used by no route, tooling primitive.
 - `PUT`/`DELETE /api/relatives/[id]` and the admin people routes edit identities or delete
   records and edges; they never create a link.

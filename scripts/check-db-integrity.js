@@ -132,6 +132,28 @@ for (const [table, columns] of Object.entries(FORBIDDEN_COLUMNS)) {
   }
 }
 
+// Un lien par paire (source, cible), tous types confondus, et jamais vers soi-meme : la regle
+// d'`addParrainage` (`edgeExists`, `SELF`), plus forte que le UNIQUE(source_id, target_id, type)
+// de la table. Une paire en double fait lever `each_key_duplicate` a la fiche de la personne.
+if (tables.has('relationships')) {
+  const pairs = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM (
+         SELECT 1 FROM relationships GROUP BY source_id, target_id HAVING COUNT(*) > 1
+       )`
+    )
+    .get();
+  if (pairs.n > 0) {
+    problems.push(`${pairs.n} paire(s) de fiches liees plus d'une fois (relationships)`);
+  }
+  const selfLinks = db
+    .prepare('SELECT COUNT(*) AS n FROM relationships WHERE source_id = target_id')
+    .get();
+  if (selfLinks.n > 0) {
+    problems.push(`${selfLinks.n} lien(s) d'une fiche vers elle-meme (relationships)`);
+  }
+}
+
 const integrity = db.prepare('PRAGMA integrity_check').get();
 const integrityResult = integrity ? Object.values(integrity)[0] : 'inconnu';
 if (integrityResult !== 'ok') {

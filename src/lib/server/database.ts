@@ -308,6 +308,39 @@ export function deletePerson(id: string): boolean {
 }
 
 /**
+ * The link-moving half of {@link mergePeople}, inside its transaction. Decides from the rows, never
+ * from a constraint violation: the `UNIQUE(source_id, target_id, type)` of the table is weaker than
+ * the one-link-per-pair rule, so catching its error let a second link of another type through.
+ */
+function moveLinksOnMerge(database: Database, sourceId: string, targetId: string): void {
+  const links = database
+    .prepare(
+      'SELECT id, source_id, target_id FROM relationships WHERE source_id = ? OR target_id = ?'
+    )
+    .all(sourceId, sourceId) as { id: number; source_id: string; target_id: string }[];
+  const held = database.prepare(
+    'SELECT 1 FROM relationships WHERE source_id = ? AND target_id = ? AND id != ?'
+  );
+  const move = database.prepare(
+    'UPDATE relationships SET source_id = ?, target_id = ? WHERE id = ?'
+  );
+  const drop = database.prepare('DELETE FROM relationships WHERE id = ?');
+  for (const link of links) {
+    const from = link.source_id === sourceId ? targetId : link.source_id;
+    const to = link.target_id === sourceId ? targetId : link.target_id;
+    if (from === to) {
+      console.warn(`[Database] Merge drops link ${link.id}: it joined the two merged fiches`);
+      drop.run(link.id);
+    } else if (held.get(from, to, link.id) != null) {
+      console.warn(`[Database] Merge drops link ${link.id}: the survivor already holds that pair`);
+      drop.run(link.id);
+    } else {
+      move.run(from, to, link.id);
+    }
+  }
+}
+
+/**
  * Merge `sourceId` into `targetId`: move every relation and external link onto
  * the survivor, then delete the source. When `survivorIdentity` is given, the
  * survivor's display identity (nom/prenom/promo) is overwritten with the chosen
@@ -333,40 +366,13 @@ export function mergePeople(
       throw new MergePersonNotFoundError(targetId);
     }
 
-    // 1. Move relationships requests (target_id = sourceId)
-    // I am the TARGET (fillot), so these are my Parrains.
-    const incoming = database
-      .prepare('SELECT id, source_id, type FROM relationships WHERE target_id = ?')
-      .all(sourceId) as { id: number; source_id: string; type: string }[];
-
-    for (const rel of incoming) {
-      try {
-        database
-          .prepare('UPDATE relationships SET target_id = ? WHERE id = ?')
-          .run(targetId, rel.id);
-      } catch {
-        // Constraint violation (duplicate), delete this one
-        console.warn(`Duplicate incoming relation from ${rel.source_id} during merge, deleting.`);
-        database.prepare('DELETE FROM relationships WHERE id = ?').run(rel.id);
-      }
-    }
-
-    // 2. Move relationships source (source_id = sourceId)
-    // I am the SOURCE (parrain), so these are my Fillots.
-    const outgoing = database
-      .prepare('SELECT id, target_id, type FROM relationships WHERE source_id = ?')
-      .all(sourceId) as { id: number; target_id: string; type: string }[];
-
-    for (const rel of outgoing) {
-      try {
-        database
-          .prepare('UPDATE relationships SET source_id = ? WHERE id = ?')
-          .run(targetId, rel.id);
-      } catch {
-        console.warn(`Duplicate outgoing relation to ${rel.target_id} during merge, deleting.`);
-        database.prepare('DELETE FROM relationships WHERE id = ?').run(rel.id);
-      }
-    }
+    // 1-2. Move every link of the removed fiche onto the survivor. A link the survivor ALREADY
+    // holds with the same person - of ANY type, the invariant `addParrainage` enforces with
+    // `edgeExists` - is dropped rather than moved: two fiches of one person are often linked to the
+    // same godparent once each, and a parrainage moved next to an existing adoption would leave the
+    // pair twice in the graph (the person sheet threw `each_key_duplicate` on such a pair). A link
+    // between the two fiches themselves would become a self-link and is dropped too.
+    moveLinksOnMerge(database, sourceId, targetId);
 
     // 3. Delete the source person. Exactly one fiche goes, or the whole merge rolls back: a
     // log row for a fiche that never existed would be a record of nothing.
@@ -662,6 +668,18 @@ export function resolveLogin(identity: OidcIdentity): LoginResolution {
       `[Login] ${fuzzy.length} fuzzy candidate(s) for ${identity.sub} (${identity.lastName} ${identity.firstName})`
     );
     return { kind: 'choice', candidates: fuzzy };
+  }
+
+  // A LINKED fiche of the same person (name accent- and case-insensitive, same promo) under another
+  // sub is never claimed - the sub is the identity - but the new fiche is a duplicate of it, and only
+  // an admin merge can tell which survives. Said here, where it is born, not found by hand later.
+  const linkedNamesakes = findPeopleByName(identity.lastName, identity.firstName).filter(
+    (c) => c.linked && promoMatches(c.level, identity.level)
+  );
+  if (linkedNamesakes.length > 0) {
+    console.warn(
+      `[Login] new fiche for ${identity.sub} duplicates linked fiche(s) ${linkedNamesakes.map((c) => c.id).join(', ')}: an admin merge is owed`
+    );
   }
 
   return {

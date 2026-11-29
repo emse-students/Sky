@@ -125,3 +125,56 @@ describe('a merge and its record', () => {
     expect(fichesIds()).toEqual(['admin', 'kept', 'removed']);
   });
 });
+
+describe('a merge and the links it moves', () => {
+  /** Every link, as `source>target:type`, in insertion order. */
+  function links(): string[] {
+    const rows = database
+      .getDatabase()
+      .prepare('SELECT source_id, target_id, type FROM relationships ORDER BY id')
+      .all() as Array<{ source_id: string; target_id: string; type: string }>;
+    return rows.map((r) => `${r.source_id}>${r.target_id}:${r.type}`);
+  }
+
+  function link(source: string, target: string, type: string): void {
+    database
+      .getDatabase()
+      .prepare('INSERT INTO relationships (source_id, target_id, type) VALUES (?, ?, ?)')
+      .run(source, target, type);
+  }
+
+  beforeEach(() => {
+    database
+      .getDatabase()
+      .prepare("INSERT INTO people (id, first_name, last_name) VALUES ('godparent', 'G', 'G')")
+      .run();
+  });
+
+  it('keeps one link per pair when both fiches were linked to the same godparent with another kind', async () => {
+    // One person, two fiches ("Élodie Testé" / "Elodie Teste"), each given the same godparent.
+    link('godparent', 'kept', 'parrainage');
+    link('godparent', 'removed', 'adoption');
+
+    const response = await mergePost(mergeEvent({ sourceId: 'removed', targetId: 'kept' }));
+
+    expect(response.status).toBe(200);
+    expect(links()).toEqual(['godparent>kept:parrainage']);
+  });
+
+  it('moves a link the survivor does not hold, in either direction', async () => {
+    link('godparent', 'removed', 'adoption');
+    link('removed', 'admin', 'parrainage');
+
+    await mergePost(mergeEvent({ sourceId: 'removed', targetId: 'kept' }));
+
+    expect(links()).toEqual(['godparent>kept:adoption', 'kept>admin:parrainage']);
+  });
+
+  it('drops a link between the two merged fiches rather than make a self-link', async () => {
+    link('removed', 'kept', 'parrainage');
+
+    await mergePost(mergeEvent({ sourceId: 'removed', targetId: 'kept' }));
+
+    expect(links()).toEqual([]);
+  });
+});
