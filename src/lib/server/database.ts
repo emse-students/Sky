@@ -1171,9 +1171,13 @@ export function createSession(
   const database = getDatabase();
   const token = randomUUID();
   const expiresAt = nowEpoch() + SESSION_TTL_SECONDS;
-  database
-    .prepare('INSERT INTO sessions (token, person_id, expires_at, via_handoff) VALUES (?, ?, ?, ?)')
-    .run(token, personId, expiresAt, options.viaHandoff === true ? 1 : 0);
+  runOutsideSuggestionInputs(database, () =>
+    database
+      .prepare(
+        'INSERT INTO sessions (token, person_id, expires_at, via_handoff) VALUES (?, ?, ?, ?)'
+      )
+      .run(token, personId, expiresAt, options.viaHandoff === true ? 1 : 0)
+  );
   return { token, expiresAt };
 }
 
@@ -1282,12 +1286,18 @@ export function getSessionPerson(token: string): SessionPerson | null {
 
 /** Delete a session (logout). */
 export function deleteSession(token: string): void {
-  getDatabase().prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  const database = getDatabase();
+  runOutsideSuggestionInputs(database, () =>
+    database.prepare('DELETE FROM sessions WHERE token = ?').run(token)
+  );
 }
 
 /** Purge expired sessions (called opportunistically at login). */
 export function deleteExpiredSessions(): void {
-  getDatabase().prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowEpoch());
+  const database = getDatabase();
+  runOutsideSuggestionInputs(database, () =>
+    database.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(nowEpoch())
+  );
 }
 
 // ============================================
@@ -1304,22 +1314,24 @@ const PENDING_TTL_SECONDS = 60 * 15; // 15 minutes
 export function createPendingLink(identity: OidcIdentity): string {
   const database = getDatabase();
   const token = randomUUID();
-  database
-    .prepare(
-      `INSERT INTO pending_links
+  runOutsideSuggestionInputs(database, () =>
+    database
+      .prepare(
+        `INSERT INTO pending_links
         (token, sub, first_name, last_name, level, formation, role, expires_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
-      token,
-      identity.sub,
-      identity.firstName,
-      identity.lastName,
-      identity.level,
-      identity.formation,
-      identity.role,
-      nowEpoch() + PENDING_TTL_SECONDS
-    );
+      )
+      .run(
+        token,
+        identity.sub,
+        identity.firstName,
+        identity.lastName,
+        identity.level,
+        identity.formation,
+        identity.role,
+        nowEpoch() + PENDING_TTL_SECONDS
+      )
+  );
   return token;
 }
 
@@ -1354,12 +1366,18 @@ export function getPendingLink(token: string): OidcIdentity | null {
 
 /** Delete a pending link request (after resolution or expiry). */
 export function deletePendingLink(token: string): void {
-  getDatabase().prepare('DELETE FROM pending_links WHERE token = ?').run(token);
+  const database = getDatabase();
+  runOutsideSuggestionInputs(database, () =>
+    database.prepare('DELETE FROM pending_links WHERE token = ?').run(token)
+  );
 }
 
 /** Purge expired pending link requests. */
 export function deleteExpiredPendingLinks(): void {
-  getDatabase().prepare('DELETE FROM pending_links WHERE expires_at <= ?').run(nowEpoch());
+  const database = getDatabase();
+  runOutsideSuggestionInputs(database, () =>
+    database.prepare('DELETE FROM pending_links WHERE expires_at <= ?').run(nowEpoch())
+  );
 }
 
 // ============================================
@@ -1890,17 +1908,18 @@ function pairKey(a: string, b: string): string {
  * after a few characters). And its answer is CACHED: it is a pure function of the `people` and
  * `ignored_merge_pairs` rows, and SQLite's `total_changes()` counts every row any statement on
  * this handle inserted, updated or deleted - so the cache is valid exactly while that counter has
- * not moved, and the first write of any kind (a merge, an import through a reopened handle, an
- * ignored pair, a new star) makes the next call recompute. A write to an unrelated table only costs
- * one needless recompute; it can never serve a stale list.
+ * not moved, and the first write (a merge, an import through a reopened handle, an ignored pair, a
+ * new star) makes the next call recompute. Session and pending-link writes (login, logout, expiry
+ * sweeps) are the one exception: they are taken out of the count, see `suggestionInputsVersion`.
  */
 export function getMergeSuggestions(limit = 100): MergeSuggestion[] {
   const database = getDatabase();
-  const changes = (database.prepare('SELECT total_changes() AS c').get() as { c: number }).c;
-  if (mergeSuggestionsCache?.handle !== database || mergeSuggestionsCache.changes !== changes) {
+  const version = suggestionInputsVersion(database);
+  if (mergeSuggestionsCache?.handle !== database || mergeSuggestionsCache.version !== version) {
     const started = performance.now();
     const all = computeMergeSuggestions(database);
-    mergeSuggestionsCache = { handle: database, changes, all };
+    mergeSuggestionsCache = { handle: database, version, all };
+    mergeSuggestionsStats.recomputes += 1;
     console.debug(
       `[MergeSuggestions] recomputed: ${all.length} pair(s) in ${Math.round(performance.now() - started)} ms`
     );
@@ -1908,12 +1927,57 @@ export function getMergeSuggestions(limit = 100): MergeSuggestion[] {
   return mergeSuggestionsCache.all.slice(0, limit);
 }
 
-/** The last full list, and the handle + `total_changes()` it was computed at. */
+/** The last full list, and the handle + inputs version it was computed at. */
 let mergeSuggestionsCache: {
   handle: Database;
-  changes: number;
+  version: number;
   all: MergeSuggestion[];
 } | null = null;
+
+/**
+ * What the scan has done, for the tests that pin its two promises: the cache exists (`recomputes`
+ * moves only when a call really scanned) and the scan is bounded (`pairsVisited` of the last scan).
+ */
+export const mergeSuggestionsStats = { recomputes: 0, pairsVisited: 0 };
+
+/** Changes made on the handle by statements that cannot alter the suggestions; see below. */
+let outsideChanges: { handle: Database; count: number } | null = null;
+
+/** SQLite's count of every row changed through this handle so far. */
+function totalChanges(database: Database): number {
+  return (database.prepare('SELECT total_changes() AS c').get() as { c: number }).c;
+}
+
+/**
+ * The version of the suggestions' inputs on this handle: `total_changes()` minus the changes made
+ * by {@link runOutsideSuggestionInputs}. The inputs are the `people` and `ignored_merge_pairs`
+ * rows; every write to them moves `total_changes()` and is NOT wrapped, so it moves this version.
+ * The wrapped writes touch only `sessions` and `pending_links`, which no suggestion reads, and
+ * they are measured as the exact `total_changes()` delta of ONE synchronous statement, so nothing
+ * else can be inside the delta. The way it could go stale is a future write to an input table that
+ * is wrapped by mistake - the wrapper's name and its only call sites (those two tables) are the
+ * guard, and `tests/merge-suggestions.bun.ts` pins both directions.
+ */
+function suggestionInputsVersion(database: Database): number {
+  const outside = outsideChanges?.handle === database ? outsideChanges.count : 0;
+  return totalChanges(database) - outside;
+}
+
+/**
+ * Runs ONE write to a table the merge suggestions do not read (`sessions`, `pending_links`:
+ * login, logout and the expiry sweeps fire on every sign-in) and keeps its changes out of the
+ * cache key, so a login does not cost the admin a rescan.
+ */
+function runOutsideSuggestionInputs<T>(database: Database, write: () => T): T {
+  const before = totalChanges(database);
+  const result = write();
+  const delta = totalChanges(database) - before;
+  if (outsideChanges?.handle !== database) {
+    outsideChanges = { handle: database, count: 0 };
+  }
+  outsideChanges.count += delta;
+  return result;
+}
 
 /** Every qualifying pair, sorted closest first: the uncached scan behind `getMergeSuggestions`. */
 function computeMergeSuggestions(database: Database): MergeSuggestion[] {
@@ -1955,6 +2019,7 @@ function computeMergeSuggestions(database: Database): MergeSuggestion[] {
   const lengths = keys.map((k) => k.length);
 
   const found: { i: number; j: number; distance: number }[] = [];
+  let pairsVisited = 0;
   for (let x = 0; x < byLength.length; x++) {
     const p = byLength[x];
     for (let y = x + 1; y < byLength.length; y++) {
@@ -1962,6 +2027,7 @@ function computeMergeSuggestions(database: Database): MergeSuggestion[] {
       if (lengths[q] - lengths[p] > NAME_MATCH_MAX_DISTANCE) {
         break;
       }
+      pairsVisited += 1;
       if (linked[p] && linked[q]) {
         continue; // two real accounts: not mergeable
       }
@@ -1984,6 +2050,7 @@ function computeMergeSuggestions(database: Database): MergeSuggestion[] {
     }
   }
 
+  mergeSuggestionsStats.pairsVisited = pairsVisited;
   // Roster order breaks ties, as the original i-then-j scan did.
   found.sort((u, v) => u.distance - v.distance || u.i - v.i || u.j - v.j);
   return found.map(({ i, j, distance }) => ({
