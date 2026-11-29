@@ -22,6 +22,11 @@ COPY package.json bun.lock ./
 # --ignore-scripts skips prepare(husky); there is nothing else to run.
 RUN bun install --frozen-lockfile --ignore-scripts
 COPY . .
+# The content security policy is written into the build (`csp.config.ts`) and names Canari's origin
+# for images, so the build must see the same `CANARI_API_URL` the container runs with. Empty or
+# unset = the production default both sides share (`src/lib/server/canari-url.ts`).
+ARG CANARI_API_URL=
+ENV CANARI_API_URL=${CANARI_API_URL}
 # `bun run build` is `bun --bun vite build`. The `--bun` is load-bearing: Bun honours a bin's node
 # shebang, so a plain `vite build` runs Vite under Node, and SSR then fails resolving `bun:sqlite`
 # with ERR_UNSUPPORTED_ESM_URL_SCHEME.

@@ -72,6 +72,12 @@ the nonce of each inline script it writes), in two stages:
   `X-Content-Type-Options` too, so an answer can carry each twice with the same value; that is
   harmless.
 
+`img-src` names Canari's origin (club logos come from its `/api/media/public/...`), derived from
+`CANARI_API_URL` by `src/lib/server/canari-url.ts` - the same module the profile proxy uses. The policy
+is baked at BUILD, so the image build receives the same variable (`ARG CANARI_API_URL`, passed by
+`deploy.yml`). Bio images (Markdown from Canari) can point anywhere an author types; if the log shows
+them, the answer is to stop rendering remote bio images, not to widen `img-src`.
+
 Pinned by `tests/security-headers.test.ts`.
 
 ## Route map

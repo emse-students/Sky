@@ -145,7 +145,15 @@ dashboard:
   `NAME_MATCH_MAX_DISTANCE` (2).
 - Excludes pairs the admin has ignored (`ignored_merge_pairs`).
 
-Sorted by ascending distance. The admin can merge a pair (`mergePeople`, keeping
+Sorted by ascending distance, ties in roster order. **Cost (measured 2026-11-29, 4000 people, a
+generated database): the pairwise scan held the single event loop for ~4.5 s, so the admin people list
+and the relationship list - 2-5 ms each on their own - answered after it, which is the ~2 s the
+admin page showed.** The scan now normalizes each name once, visits only the length window,
+and uses a banded `levenshteinWithin` that stops after a few characters (~0.3 s cold), and its result is
+cached on (handle, SQLite `total_changes()`): any row written on the handle - a merge, a new star, an
+ignored pair - changes the counter, and a reopened handle (admin import) is a new key, so the list is
+never stale and a TTL decides nothing. `tests/merge-suggestions.bun.ts` pins both the equivalence with
+the naive definition and the invalidation. The admin can merge a pair (`mergePeople`, keeping
 the graph, the linked record surviving) or ignore it (`ignoreMergePair`).
 
 ## Graph layout

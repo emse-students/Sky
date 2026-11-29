@@ -8,6 +8,8 @@ import type { Person, JsonRelation, GraphDataFile } from '#lib/types/graph.js';
 import {
   normalizeName,
   nameDistance,
+  nameKey,
+  levenshteinWithin,
   NAME_MATCH_MAX_DISTANCE,
   formatFirstName,
   formatLastName,
@@ -1879,11 +1881,42 @@ function pairKey(a: string, b: string): string {
  * tolerated) with compatible promo (equal, unknown on one side, or within a
  * small year tolerance). Pairs where BOTH are real accounts are excluded (two
  * distinct people cannot be merged), as are pairs the admin has ignored. Sorted
- * closest first, capped. O(n^2) with a cheap length-difference prune; fine for
- * the size of the Sky roster.
+ * closest first (ties in roster order), capped.
+ *
+ * COST. The scan is pairwise, and it runs on the one thread that serves every request: at a few
+ * thousand people it held the event loop for seconds, so an unrelated endpoint answered late too.
+ * Two things keep it short. The scan itself is cheap (each name normalized ONCE, people ordered by
+ * key length so only the window within the tolerance is visited, a banded distance that gives up
+ * after a few characters). And its answer is CACHED: it is a pure function of the `people` and
+ * `ignored_merge_pairs` rows, and SQLite's `total_changes()` counts every row any statement on
+ * this handle inserted, updated or deleted - so the cache is valid exactly while that counter has
+ * not moved, and the first write of any kind (a merge, an import through a reopened handle, an
+ * ignored pair, a new star) makes the next call recompute. A write to an unrelated table only costs
+ * one needless recompute; it can never serve a stale list.
  */
 export function getMergeSuggestions(limit = 100): MergeSuggestion[] {
   const database = getDatabase();
+  const changes = (database.prepare('SELECT total_changes() AS c').get() as { c: number }).c;
+  if (mergeSuggestionsCache?.handle !== database || mergeSuggestionsCache.changes !== changes) {
+    const started = performance.now();
+    const all = computeMergeSuggestions(database);
+    mergeSuggestionsCache = { handle: database, changes, all };
+    console.debug(
+      `[MergeSuggestions] recomputed: ${all.length} pair(s) in ${Math.round(performance.now() - started)} ms`
+    );
+  }
+  return mergeSuggestionsCache.all.slice(0, limit);
+}
+
+/** The last full list, and the handle + `total_changes()` it was computed at. */
+let mergeSuggestionsCache: {
+  handle: Database;
+  changes: number;
+  all: MergeSuggestion[];
+} | null = null;
+
+/** Every qualifying pair, sorted closest first: the uncached scan behind `getMergeSuggestions`. */
+function computeMergeSuggestions(database: Database): MergeSuggestion[] {
   const people = database
     .prepare('SELECT id, first_name, last_name, level, auth_sub FROM people')
     .all() as {
@@ -1903,22 +1936,12 @@ export function getMergeSuggestions(limit = 100): MergeSuggestion[] {
     ).map((r) => pairKey(r.a_id, r.b_id))
   );
 
-  // Sorted-token normalized length, for a cheap prune before the edit distance.
-  const sortedLen = people.map((p) => {
-    const tokens = [normalizeName(p.last_name), normalizeName(p.first_name)]
-      .filter((t) => t.length > 0)
-      .sort()
-      .join(' ');
-    return tokens.length;
-  });
+  const keys = people.map((p) => nameKey(p.last_name, p.first_name));
+  // Indexes ordered by key length: a pair further apart in length than the tolerance cannot match,
+  // and neither can anything after it, so each person scans a short window instead of the roster.
+  const byLength = people.map((_, i) => i).sort((x, y) => keys[x].length - keys[y].length);
 
-  const toSuggestionPerson = (p: {
-    id: string;
-    first_name: string;
-    last_name: string;
-    level: number | null;
-    auth_sub: string | null;
-  }): MergeSuggestionPerson => ({
+  const toSuggestionPerson = (p: (typeof people)[number]): MergeSuggestionPerson => ({
     id: p.id,
     prenom: p.first_name,
     nom: p.last_name,
@@ -1926,40 +1949,48 @@ export function getMergeSuggestions(limit = 100): MergeSuggestion[] {
     linked: p.auth_sub !== null,
   });
 
-  const out: MergeSuggestion[] = [];
-  for (let i = 0; i < people.length; i++) {
-    for (let j = i + 1; j < people.length; j++) {
-      const A = people[i];
-      const B = people[j];
-      if (A.auth_sub !== null && B.auth_sub !== null) {
-        continue; // two real accounts: not mergeable
+  // Flat per-person facts for the inner loop (-1 = promo unknown).
+  const levels = people.map((p) => p.level ?? -1);
+  const linked = people.map((p) => p.auth_sub !== null);
+  const lengths = keys.map((k) => k.length);
+
+  const found: { i: number; j: number; distance: number }[] = [];
+  for (let x = 0; x < byLength.length; x++) {
+    const p = byLength[x];
+    for (let y = x + 1; y < byLength.length; y++) {
+      const q = byLength[y];
+      if (lengths[q] - lengths[p] > NAME_MATCH_MAX_DISTANCE) {
+        break;
       }
-      if (Math.abs(sortedLen[i] - sortedLen[j]) > NAME_MATCH_MAX_DISTANCE) {
-        continue;
+      if (linked[p] && linked[q]) {
+        continue; // two real accounts: not mergeable
       }
       // Promo compatibility: equal, unknown on one side, or within a small year
       // tolerance (a data-entry slip, or a legacy record carrying the graduation
       // year instead of the entry year the promotion actually is).
-      if (A.level !== null && B.level !== null && Math.abs(A.level - B.level) > 3) {
+      if (levels[p] !== -1 && levels[q] !== -1 && Math.abs(levels[p] - levels[q]) > 3) {
         continue;
       }
-      const d = nameDistance(A.last_name, A.first_name, B.last_name, B.first_name);
+      const d = levenshteinWithin(keys[p], keys[q], NAME_MATCH_MAX_DISTANCE);
       if (d > NAME_MATCH_MAX_DISTANCE) {
         continue;
       }
-      if (ignored.has(pairKey(A.id, B.id))) {
+      const i = Math.min(p, q);
+      const j = Math.max(p, q);
+      if (ignored.has(pairKey(people[i].id, people[j].id))) {
         continue;
       }
-      out.push({
-        a: toSuggestionPerson(A),
-        b: toSuggestionPerson(B),
-        distance: d,
-      });
+      found.push({ i, j, distance: d });
     }
   }
 
-  out.sort((x, y) => x.distance - y.distance);
-  return out.slice(0, limit);
+  // Roster order breaks ties, as the original i-then-j scan did.
+  found.sort((u, v) => u.distance - v.distance || u.i - v.i || u.j - v.j);
+  return found.map(({ i, j, distance }) => ({
+    a: toSuggestionPerson(people[i]),
+    b: toSuggestionPerson(people[j]),
+    distance,
+  }));
 }
 
 /** Mark a suggested pair as ignored so it stops being proposed. */
