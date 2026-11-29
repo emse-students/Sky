@@ -66,11 +66,15 @@ export class MergePersonNotFoundError extends Error {
  * Needed by the admin import, which REPLACES `sky.db` on disk: an open handle
  * keeps pointing at the old inode, so every later query would answer from the
  * database the admin just replaced, with nothing to show for it.
+ *
+ * `close(true)`, not `close()`: the default is SQLite's DEFERRED close, which keeps the file open
+ * for as long as a cached prepared statement lives - every `prepare` here caches one - so the
+ * "closed" handle still held the old file (on Windows the import's rename failed with EBUSY on it).
  */
 export function closeDatabase(): void {
   if (db) {
     console.debug('[Database] Closing the handle on', DB_PATH);
-    db.close();
+    db.close(true);
     db = null;
   }
 }
@@ -83,37 +87,49 @@ export function getDatabase(): Database {
       fs.mkdirSync(dbDir, { recursive: true });
     }
 
-    db = new Database(DB_PATH);
-    db.exec('PRAGMA foreign_keys = ON');
+    // The handle is published only once every step below has run: a step that throws must not
+    // leave a half-initialised handle that every later call would reuse as if it were ready.
+    const opened = new Database(DB_PATH);
+    try {
+      opened.exec('PRAGMA foreign_keys = ON');
 
-    // Initialize schema if needed
-    initializeSchema(db);
+      // Initialize schema if needed
+      initializeSchema(opened);
 
-    // Merge suggestions the admin chose to ignore (canonical a_id < b_id).
-    // Created lazily here so no separate migration is required.
-    db.exec(
-      `CREATE TABLE IF NOT EXISTS ignored_merge_pairs (
-         a_id TEXT NOT NULL,
-         b_id TEXT NOT NULL,
-         PRIMARY KEY (a_id, b_id)
-       )`
-    );
+      // Merge suggestions the admin chose to ignore (canonical a_id < b_id).
+      // Created lazily here so no separate migration is required.
+      opened.exec(
+        `CREATE TABLE IF NOT EXISTS ignored_merge_pairs (
+           a_id TEXT NOT NULL,
+           b_id TEXT NOT NULL,
+           PRIMARY KEY (a_id, b_id)
+         )`
+      );
 
-    // Who merged which fiche into which, and when: the removed fiche is gone after a merge, so
-    // this row is the only record that it existed and of the admin who decided. Created lazily
-    // like the table above. Ids only - no name outlives the fiche it belonged to.
-    db.exec(
-      `CREATE TABLE IF NOT EXISTS merge_log (
-         id INTEGER PRIMARY KEY,
-         merged_by TEXT NOT NULL,
-         removed_id TEXT NOT NULL,
-         kept_id TEXT NOT NULL,
-         merged_at TEXT NOT NULL DEFAULT (datetime('now'))
-       )`
-    );
+      // Who merged which fiche into which, and when: the removed fiche is gone after a merge, so
+      // this row is the only record that it existed and of the admin who decided. Created lazily
+      // like the table above. Ids only - no name outlives the fiche it belonged to.
+      opened.exec(
+        `CREATE TABLE IF NOT EXISTS merge_log (
+           id INTEGER PRIMARY KEY,
+           merged_by TEXT NOT NULL,
+           removed_id TEXT NOT NULL,
+           kept_id TEXT NOT NULL,
+           merged_at TEXT NOT NULL DEFAULT (datetime('now'))
+         )`
+      );
 
-    markHandoffSessions(db);
-    ensureOneLinkPerPair(db);
+      markHandoffSessions(opened);
+      ensureOneLinkPerPair(opened);
+    } catch (error) {
+      console.error(
+        '[Database] Opening failed; the handle is closed, the next call retries:',
+        error
+      );
+      opened.close(true);
+      throw error;
+    }
+    db = opened;
   }
   return db;
 }
@@ -352,15 +368,24 @@ export function deletePerson(id: string): boolean {
   return result.changes > 0;
 }
 
+/** Which of two links on one pair a merge keeps: the official parrainage outranks an adoption. */
+const LINK_RANK: Record<string, number> = { parrainage: 2, adoption: 1 };
+
 /**
  * The link-moving half of {@link mergePeople}, inside its transaction. Decides from the rows, never
  * from a constraint violation: the `UNIQUE(source_id, target_id, type)` of the table is weaker than
  * the one-link-per-pair rule, so catching its error let a second link of another type through.
+ *
+ * When a moved link lands on a pair that already holds one (the survivor's, or an earlier row of the
+ * removed fiche - a legacy double), ONE survives, by an explicit rule rather than by whichever row
+ * came first: the parrainage outranks the adoption, whichever fiche held it; at equal rank the row
+ * already there (the survivor's) stays. Rows are read in `id` order, so the outcome is the same on
+ * every run. A link between the two fiches would become a self-link and goes.
  */
 function moveLinksOnMerge(database: Database, sourceId: string, targetId: string): void {
   const links = database
     .prepare(
-      'SELECT id, source_id, target_id, type FROM relationships WHERE source_id = ? OR target_id = ?'
+      'SELECT id, source_id, target_id, type FROM relationships WHERE source_id = ? OR target_id = ? ORDER BY id'
     )
     .all(sourceId, sourceId) as {
     id: number;
@@ -368,13 +393,14 @@ function moveLinksOnMerge(database: Database, sourceId: string, targetId: string
     target_id: string;
     type: string;
   }[];
-  const held = database.prepare(
-    'SELECT 1 FROM relationships WHERE source_id = ? AND target_id = ? AND id != ?'
+  const heldOn = database.prepare(
+    'SELECT id, type FROM relationships WHERE source_id = ? AND target_id = ? AND id != ?'
   );
   const move = database.prepare(
     'UPDATE relationships SET source_id = ?, target_id = ? WHERE id = ?'
   );
   const drop = database.prepare('DELETE FROM relationships WHERE id = ?');
+  const rank = (type: string): number => LINK_RANK[type] ?? 0;
   for (const link of links) {
     const from = link.source_id === sourceId ? targetId : link.source_id;
     const to = link.target_id === sourceId ? targetId : link.target_id;
@@ -383,9 +409,19 @@ function moveLinksOnMerge(database: Database, sourceId: string, targetId: string
         `[Database] Merge dropped a ${link.type} link between the two fiches (a self-loop otherwise)`
       );
       drop.run(link.id);
-    } else if (held.get(from, to, link.id) != null) {
+      continue;
+    }
+    const held = heldOn.get(from, to, link.id) as { id: number; type: string } | null;
+    const direction = link.target_id === sourceId ? 'incoming' : 'outgoing';
+    if (held && rank(link.type) > rank(held.type)) {
       console.warn(
-        `[Database] Merge dropped a duplicate ${link.target_id === sourceId ? 'incoming' : 'outgoing'} ${link.type} link: the survivor already holds that pair`
+        `[Database] Merge dropped a duplicate ${direction} ${held.type} link: row ${link.id} (${link.type}) outranks row ${held.id} (${held.type}) on that pair`
+      );
+      drop.run(held.id);
+      move.run(from, to, link.id);
+    } else if (held) {
+      console.warn(
+        `[Database] Merge dropped a duplicate ${direction} ${link.type} link: row ${held.id} (${held.type}) holds that pair over row ${link.id} (${link.type})`
       );
       drop.run(link.id);
     } else {

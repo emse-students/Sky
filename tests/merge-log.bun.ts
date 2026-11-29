@@ -161,6 +161,40 @@ describe('a merge and the links it moves', () => {
     expect(links()).toEqual(['godparent>kept:parrainage']);
   });
 
+  it('keeps the official parrainage the removed fiche held over an adoption of the survivor', async () => {
+    link('godparent', 'kept', 'adoption');
+    link('godparent', 'removed', 'parrainage');
+
+    await mergePost(mergeEvent({ sourceId: 'removed', targetId: 'kept' }));
+
+    expect(links()).toEqual(['godparent>kept:parrainage']);
+  });
+
+  it('keeps the parrainage of the survivor over an adoption of the removed fiche, the other way round', async () => {
+    link('kept', 'godparent', 'parrainage');
+    link('removed', 'godparent', 'adoption');
+
+    await mergePost(mergeEvent({ sourceId: 'removed', targetId: 'kept' }));
+
+    expect(links()).toEqual(['kept>godparent:parrainage']);
+  });
+
+  it('keeps one link, the parrainage, from a legacy double on the removed fiche', async () => {
+    // A database from before the pair index can hold both kinds on one pair.
+    const db = database.getDatabase();
+    db.exec(`DROP INDEX ${database.RELATIONSHIP_PAIR_INDEX}`);
+    try {
+      link('godparent', 'removed', 'adoption');
+      link('godparent', 'removed', 'parrainage');
+
+      await mergePost(mergeEvent({ sourceId: 'removed', targetId: 'kept' }));
+
+      expect(links()).toEqual(['godparent>kept:parrainage']);
+    } finally {
+      expect(database.ensureOneLinkPerPair(db)).toBe(true);
+    }
+  });
+
   it('moves a link the survivor does not hold, in either direction', async () => {
     link('godparent', 'removed', 'adoption');
     link('removed', 'admin', 'parrainage');

@@ -74,8 +74,10 @@ A warning is not a refusal and not an error message to parse:
   `createPlaceholderAndLink`): all rules, acknowledgement accepted, as above. The only user path.
 - `mergePeople` (admin merge): re-points existing edges with `UPDATE`, no rule check on caps or
   promos, an ADMIN path that may bypass; it creates no new relationship between two people. It DOES
-  keep rule 4 and the no-self-link rule (`moveLinksOnMerge`, 2026-11-29): a moved edge whose pair the
-  survivor already holds, of ANY type, is dropped, and so is an edge between the two merged fiches.
+  keep rule 4 and the no-self-link rule (`moveLinksOnMerge`, 2026-11-29): when a moved edge lands on
+  a pair already held (by the survivor, or by a legacy double on the removed fiche), ONE survives -
+  the parrainage outranks the adoption whichever fiche held it, and at equal rank the edge already
+  there stays; rows are read in `id` order. An edge between the two merged fiches is dropped.
   Before, only an exact `(source, target, type)` repeat was dropped (by catching the `UNIQUE`
   violation), so two fiches of one person given the same godparent with different kinds left that
   pair twice - and the person sheet, keyed by the godparent's id, threw `each_key_duplicate` and drew
@@ -83,8 +85,14 @@ A warning is not a refusal and not an error message to parse:
   and `check-db-integrity.js` reports a pair linked twice or a self-link.
 - `createRelationship` (bulk tooling primitive, used by no route): no promo, cap or cycle check, but
   it skips, with a warn, a link whose pair is already held in any type, and a self-link.
-- `POST /api/admin/import` (a whole database file): `check-db-integrity.js` refuses a file holding a
-  pair linked twice or a self-link, and the import restores its backup.
+- `POST /api/admin/import` (a whole database file): the upload is staged as `sky.db.import-<ms>`
+  beside the live file and migrated and vetted THERE (the three scripts take its path as their
+  argument), so requests served meanwhile keep reading the live database. `check-db-integrity.js`
+  refuses a file holding a pair linked twice or a self-link; a refused file is deleted and the live
+  database was never touched. A vetted file is swapped in by two renames after the handle is closed
+  (`close(true)`: the default close is deferred and kept the old file open): live -> `sky.db.backup-<ms>`,
+  staged -> live. The three newest backups are kept (an admin's way back from a bad import), older
+  ones deleted. The reopen runs `ensureOneLinkPerPair` like any start. `tests/admin-import.bun.ts`.
 - `PUT`/`DELETE /api/relatives/[id]` and the admin people routes edit identities or delete
   records and edges; they never create a link.
 
