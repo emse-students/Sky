@@ -112,12 +112,19 @@ the duplicate's subject owns onto the target's subject, then erases the rest, in
     when its sign-in created it: the record that the merge happened), and the duplicate's role is
     NOT carried (a privilege belongs to the account it was granted to; a dropped one is logged).
     The links are not re-checked together: the survivor may hold more godparents of a type than the
-    rules allow, or sit on a cycle - kept, and counted in one warn line -> `merged`;
+    rules allow (godparents or godchildren), or sit on a cycle - kept, and counted in one warn line -> `merged`;
   - `mode: erase` (the target was erased in Canari in the meantime; the token names none) -> the duplicate's account is closed: a
     record with no link and no club is deleted, one in the graph becomes a NAMED placeholder again
     (`auth_sub`, `role`, `formation`, `last_login` cleared, its name kept: the links are other
     people's too), keyed by a `prenom.nom` slug like every placeholder when its `id` was the
     subject -> `erased`.
+
+  A fiche still KEYED by the duplicate's subject but no longer linked to it (an admin cleared its
+  `auth_sub`), or one whose target key another fiche holds, is keyed by its name (`prenom.nom`, a
+  collision settled by `.promo` then `.idx`), logged; `created_by` follows every re-key. After any
+  outcome that changed a fiche, the star map is recomputed (`recalculatePositions`, not awaited, a
+  failure logged), as the admin merge route does - otherwise a re-keyed or removed fiche drops out
+  of `positions.json`.
 
   In every case but `absent`, the duplicate's `sessions`, `pending_links` and
   `handoff_redemptions` are deleted in the same transaction (and its `ignored_merge_pairs` when its

@@ -444,7 +444,7 @@ function isUniqueViolation(e: unknown): boolean {
 
 /**
  * After a merge, count the graph rules the survivor `personId` now breaks - a type with more than
- * {@link MAX_PARRAINS} godparents, a cycle through it - and log them in ONE warn line (counts only,
+ * {@link MAX_PARRAINS} godparents or {@link MAX_FILLOTS} godchildren, a cycle through it - and log them in ONE warn line (counts only,
  * no fiche id: an id is a name slug or a subject). Returns the count.
  */
 function reportBrokenGraphRules(personId: string): number {
@@ -454,15 +454,20 @@ function reportBrokenGraphRules(personId: string): number {
       .prepare('SELECT type, COUNT(*) AS n FROM relationships WHERE target_id = ? GROUP BY type')
       .all(personId) as { type: string; n: number }[]
   ).filter((r) => isRelationKind(r.type) && r.n > MAX_PARRAINS[r.type]).length;
+  const overFillots = (
+    database
+      .prepare('SELECT type, COUNT(*) AS n FROM relationships WHERE source_id = ? GROUP BY type')
+      .all(personId) as { type: string; n: number }[]
+  ).filter((r) => isRelationKind(r.type) && r.n > MAX_FILLOTS[r.type]).length;
   const children = database
     .prepare('SELECT target_id FROM relationships WHERE source_id = ?')
     .all(personId) as { target_id: string }[];
   const cycle = children.some((c) => canReach(c.target_id, personId)) ? 1 : 0;
-  const broken = overMax + cycle;
+  const broken = overMax + overFillots + cycle;
   if (broken > 0) {
     console.warn(
       `[Database] Merge left ${broken} broken graph rule(s) on the survivor: ` +
-        `types over the godparent maximum=${overMax}, cycle=${cycle}`
+        `types over the godparent maximum=${overMax}, over the godchild maximum=${overFillots}, cycle=${cycle}`
     );
   }
   return broken;
@@ -482,6 +487,7 @@ function rekeyPerson(oldId: string, newId: string): void {
   database.prepare('UPDATE relationships SET target_id = ? WHERE target_id = ?').run(newId, oldId);
   database.prepare('UPDATE associations SET person_id = ? WHERE person_id = ?').run(newId, oldId);
   database.prepare('UPDATE sessions SET person_id = ? WHERE person_id = ?').run(newId, oldId);
+  database.prepare('UPDATE people SET created_by = ? WHERE created_by = ?').run(newId, oldId);
   // The pair stays canonical (a_id < b_id).
   database
     .prepare(
@@ -528,6 +534,8 @@ export interface AlumniMergeResult {
   outcome: AlumniMergeOutcome;
   /** The duplicate's role when it was not carried onto the target (`admin`), else null. */
   droppedRole: string | null;
+  /** Whether a fiche or a link changed: the star map's positions are then recomputed. */
+  graphChanged: boolean;
 }
 
 /**
@@ -554,9 +562,50 @@ export interface AlumniMergeResult {
 export function applyAlumniMerge(
   input: { mode: 'transfer'; dup: string; target: string } | { mode: 'erase'; dup: string }
 ): AlumniMergeResult {
-  const { dup } = input;
   const database = getDatabase();
   return database.transaction((): AlumniMergeResult => {
+    const result = applyAlumniMergeRows(input);
+    // A fiche still KEYED by the duplicate's subject but no longer linked to it (an admin cleared
+    // its `auth_sub` earlier, or the target's key was taken): a placeholder, keyed by its name as
+    // every placeholder is. Checked after every outcome, so a replay finds none - from the state.
+    const stray = rekeyStraySubjectFiche(input.dup);
+    return { ...result, graphChanged: result.outcome !== 'absent' || stray };
+  })();
+}
+
+/**
+ * Re-key fiche `id` to a `prenom.nom` slug ({@link generatePersonId}, which settles a collision with
+ * `.promo` then `.idx`), inside the caller's transaction. Returns the new id.
+ */
+function rekeyToSlug(id: string): string {
+  const named = getDatabase()
+    .prepare('SELECT first_name, last_name, level FROM people WHERE id = ?')
+    .get(id) as { first_name: string; last_name: string; level: number | null };
+  const slug = generatePersonId(named.first_name, named.last_name, named.level);
+  rekeyPerson(id, slug);
+  return slug;
+}
+
+/** The step of {@link applyAlumniMerge} that re-keys a fiche still keyed by `dup`. */
+function rekeyStraySubjectFiche(dup: string): boolean {
+  const stray = getDatabase().prepare('SELECT 1 FROM people WHERE id = ?').get(dup);
+  if (!stray) {
+    return false;
+  }
+  rekeyToSlug(dup);
+  console.warn(
+    '[ALUMNI_MERGE] a fiche keyed by the duplicate subject and not linked to it was re-keyed to its name'
+  );
+  return true;
+}
+
+/** {@link applyAlumniMerge}'s writes on the duplicate's account, inside its transaction. */
+function applyAlumniMergeRows(
+  input: { mode: 'transfer'; dup: string; target: string } | { mode: 'erase'; dup: string }
+): Omit<AlumniMergeResult, 'graphChanged'> {
+  const { dup } = input;
+  const database = getDatabase();
+  {
     const duplicate = database
       .prepare('SELECT id, role FROM people WHERE auth_sub = ?')
       .get(dup) as { id: string; role: string } | null;
@@ -587,10 +636,7 @@ export function applyAlumniMerge(
         // A placeholder is keyed by its name (`prenom.nom`), as every placeholder is: the subject
         // of an account that no longer exists does not stay as its key.
         if (duplicate.id === dup) {
-          const named = database
-            .prepare('SELECT first_name, last_name, level FROM people WHERE id = ?')
-            .get(dup) as { first_name: string; last_name: string; level: number | null };
-          rekeyPerson(dup, generatePersonId(named.first_name, named.last_name, named.level));
+          rekeyToSlug(dup);
         }
       } else {
         database
@@ -613,9 +659,12 @@ export function applyAlumniMerge(
       // as the target's own sign-in would have keyed it.
       if (duplicate.id === dup) {
         if (database.prepare('SELECT 1 FROM people WHERE id = ?').get(target)) {
+          // Another fiche holds that key (one an admin unlinked from the target): the record is
+          // keyed by its name instead - never left under the duplicate's subject.
           console.error(
-            '[ALUMNI_MERGE] a fiche is already keyed by the target subject; the record keeps its id'
+            '[ALUMNI_MERGE] a fiche is already keyed by the target subject; the record is keyed by its name'
           );
+          rekeyToSlug(dup);
         } else {
           rekeyPerson(dup, target);
         }
@@ -628,7 +677,7 @@ export function applyAlumniMerge(
       .run(duplicate.id, duplicate.id);
     mergePeople(duplicate.id, kept.id, undefined, ALUMNI_MERGE_ACTOR);
     return { outcome: 'merged', droppedRole: duplicate.role === 'user' ? null : duplicate.role };
-  })();
+  }
 }
 
 // ============================================

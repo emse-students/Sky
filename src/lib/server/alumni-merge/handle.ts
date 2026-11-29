@@ -18,7 +18,7 @@
  * characters - never a name, never the token.
  */
 import type { JWTVerifyGetKey } from 'jose';
-import { applyAlumniMerge } from '#lib/server/database.js';
+import { applyAlumniMerge, recalculatePositions } from '#lib/server/database.js';
 import { handoffTrust, HANDOFF_AUDIENCE, HANDOFF_TOKEN_MAX_LENGTH } from '../handoff/redeem.js';
 import { verifyAlumniMergeCall } from '../handoff/alumni-merge-verify.js';
 
@@ -96,6 +96,13 @@ export async function handleAlumniMerge(input: {
   if (result.droppedRole) {
     // A privilege belongs to the account it was granted to (D52): said, never carried.
     console.warn(`[ALUMNI_MERGE] ${tag} dropped role=${result.droppedRole}`);
+  }
+  if (result.graphChanged) {
+    // A fiche re-keyed, merged or erased drops out of `positions.json` until the star map is
+    // recomputed, as the admin merge route does; the answer does not wait for it.
+    recalculatePositions().catch((e: unknown) =>
+      console.error(`[ALUMNI_MERGE] ${tag} star map recompute failed:`, (e as Error).message)
+    );
   }
   console.info(`[ALUMNI_MERGE] done ${tag} outcome=${result.outcome}`);
   return { status: 200, body: { outcome: result.outcome } };

@@ -13,7 +13,10 @@
  * 2026-11-29: a fiche keyed by the duplicate's subject is re-keyed (the target's subject on a
  * transfer, a `prenom.nom` slug on an erase), so `people.id` keeps no trace of it; `mergePeople`
  * keeps one row per club, drops a link the survivor already has (only on a UNIQUE violation), and
- * reports the graph rules the survivor breaks.
+ * reports the graph rules the survivor breaks. After its re-check: the star map is recomputed after
+ * every outcome that changed a fiche; a re-key whose key is taken falls back to the name slug, a slug
+ * collision is settled, `created_by` follows, and a fiche still keyed by the subject but unlinked is
+ * re-keyed too; the broken-rules line counts the godchild maximum.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import fs from 'node:fs';
@@ -346,6 +349,98 @@ describe('mergePeople, as the alumni merge drives it', () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain('types over the godparent maximum=1');
     expect(lines[0]).toContain('cycle=0');
+  });
+});
+
+describe('the re-key and the star map (the re-check of 2026-11-29)', () => {
+  const positionsFile = () => path.join(root, 'database', 'positions.json');
+  const positioned = (): string[] =>
+    Object.keys(JSON.parse(fs.readFileSync(positionsFile(), 'utf8')));
+
+  it('recomputes the star map after a transfer: the re-keyed fiche is positioned under its new id', async () => {
+    seedDuplicateAccount();
+    link('godparent', DUP);
+    fs.rmSync(positionsFile(), { force: true });
+
+    expect((await call(await mint())).body).toEqual({ outcome: 'transferred' });
+
+    expect(positioned()).toContain(TARGET);
+    expect(positioned()).not.toContain(DUP);
+  });
+
+  it('does not recompute on absent', async () => {
+    fs.rmSync(positionsFile(), { force: true });
+    expect((await call(await mint())).body).toEqual({ outcome: 'absent' });
+    expect(fs.existsSync(positionsFile())).toBe(false);
+  });
+
+  it("keys the record by its name when the target's subject already keys another fiche", async () => {
+    seedDuplicateAccount();
+    addPerson(TARGET, null);
+
+    expect((await call(await mint())).body).toEqual({ outcome: 'transferred' });
+
+    expect(rows('SELECT id FROM people WHERE auth_sub = ?', TARGET)).toEqual([
+      { id: 'bea.martin' },
+    ]);
+    expect(traceOfDuplicateSubject()).toBe(0);
+    expect(logged.some((l) => l.includes('already keyed by the target subject'))).toBe(true);
+  });
+
+  it('settles a slug collision when an erase keeps a named placeholder', async () => {
+    addPerson('bea.martin', null);
+    seedDuplicateAccount();
+    link('godparent', DUP);
+
+    expect((await call(await mint({ mode: 'erase' }))).body).toEqual({ outcome: 'erased' });
+
+    expect(rows('SELECT 1 FROM people WHERE id = ?', 'bea.martin.2020')).toHaveLength(1);
+    expect(rows('SELECT target_id FROM relationships')).toEqual([{ target_id: 'bea.martin.2020' }]);
+    expect(traceOfDuplicateSubject()).toBe(0);
+  });
+
+  it('makes created_by follow the re-key', async () => {
+    seedDuplicateAccount();
+    db()
+      .prepare(
+        "INSERT INTO people (id, first_name, last_name, created_by) VALUES ('made.here', 'Ana', 'Roy', ?)"
+      )
+      .run(DUP);
+
+    expect((await call(await mint())).body).toEqual({ outcome: 'transferred' });
+
+    expect(rows('SELECT created_by FROM people WHERE id = ?', 'made.here')).toEqual([
+      { created_by: TARGET },
+    ]);
+  });
+
+  it('re-keys a fiche still keyed by the subject but no longer linked to it, once', async () => {
+    addPerson(DUP, null);
+    link('godparent', DUP);
+
+    expect((await call(await mint())).body).toEqual({ outcome: 'absent' });
+    expect(rows('SELECT 1 FROM people WHERE id = ?', 'bea.martin')).toHaveLength(1);
+    expect(traceOfDuplicateSubject()).toBe(0);
+    expect(logged.some((l) => l.includes('not linked to it was re-keyed'))).toBe(true);
+
+    const before = rows('SELECT * FROM people ORDER BY id');
+    expect((await call(await mint())).body).toEqual({ outcome: 'absent' });
+    expect(rows('SELECT * FROM people ORDER BY id')).toEqual(before);
+  });
+
+  it('counts a godchild maximum broken by the merge', async () => {
+    seedDuplicateAccount();
+    addPerson('kept', TARGET);
+    for (const child of ['c1', 'c2', 'c3', 'c4']) addPerson(child, null);
+    link('kept', 'c1');
+    link('kept', 'c2');
+    link(DUP, 'c3');
+    link(DUP, 'c4');
+
+    expect((await call(await mint())).body).toEqual({ outcome: 'merged' });
+
+    const line = logged.find((l) => l.includes('broken graph rule'));
+    expect(line).toContain('over the godchild maximum=1');
   });
 });
 
