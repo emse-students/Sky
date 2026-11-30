@@ -4,7 +4,26 @@
  */
 
 /** Image types the proxy forwards from the photo service; anything else falls back to initials. */
-const SERVABLE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+// MiGallery answers `image/webp` for every avatar (its avatar route), so a missing type is NOT
+// defaulted to jpeg any more: it is treated as not an image. `image/jpg` and avif are tolerated.
+const SERVABLE_IMAGE_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/avif',
+  'image/gif',
+]);
+
+/**
+ * Drops what XML 1.0 forbids (control characters except tab/LF/CR, lone surrogates, U+FFFE and
+ * U+FFFF): one such character makes a browser refuse the whole SVG.
+ */
+function stripIllegalXml(value: string): string {
+  return value
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
+}
 
 /**
  * Escapes the five XML-significant characters. The route is public and the initials fallback is
@@ -12,7 +31,7 @@ const SERVABLE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', '
  * `image/svg+xml` on the site's own origin.
  */
 export function escapeXml(value: string): string {
-  return value
+  return stripIllegalXml(value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -35,7 +54,7 @@ export function initialsFromId(id: string): string {
   return id
     .split('.')
     .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
+    .map((part) => [...part][0]?.toUpperCase() ?? '')
     .join('');
 }
 

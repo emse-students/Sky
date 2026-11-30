@@ -67,15 +67,21 @@ export const GET: RequestHandler = async ({ params }) => {
 
     // Only a raster image is forwarded: a scriptable type (SVG, HTML) from upstream would run on
     // this origin, so it is treated like no photo - and said, because upstream should never send one.
-    const imageType = response?.ok ? servableImageType(response.headers.get('content-type')) : null;
-    if (response?.ok && !imageType) {
-      console.error(
-        `[Avatar API] MiGallery answered a non-image type (${response.headers.get('content-type')}) - not forwarded`
-      );
-      response = null;
+    let imageType: string | null = null;
+    if (response?.ok) {
+      const declared = response.headers.get('content-type');
+      imageType = servableImageType(declared);
+      if (!imageType) {
+        console.error(
+          `[Avatar API] MiGallery answered ${declared ?? 'no content-type'} instead of an image - not forwarded`
+        );
+        // The body is never read: release the connection.
+        await response.body?.cancel();
+        response = null;
+      }
     }
 
-    if (!response || !response.ok) {
+    if (!response || !response.ok || imageType === null) {
       // Not logged, at any level: a placeholder record and a linked account with no photo are the
       // ordinary state of most of the tree, and one line per faceless star is one line per star.
       // Get person from database for proper initials (every branch below assigns).
@@ -96,6 +102,9 @@ export const GET: RequestHandler = async ({ params }) => {
       return new Response(svg, {
         headers: {
           'Content-Type': 'image/svg+xml',
+          'X-Content-Type-Options': 'nosniff',
+          // Defence in depth: even opened directly, the SVG may run nothing and load nothing.
+          'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
           // Placeholder (no photo): do not cache, otherwise the real photo only
           // appears after expiry (a hard refresh would be required).
           'Cache-Control': 'no-store',
@@ -108,7 +117,8 @@ export const GET: RequestHandler = async ({ params }) => {
 
     return new Response(imageBuffer, {
       headers: {
-        'Content-Type': imageType as string,
+        'Content-Type': imageType,
+        'X-Content-Type-Options': 'nosniff',
         // Short cache + revalidation: a new photo appears quickly without a hard
         // refresh, while avoiding a re-download on every view.
         'Cache-Control': 'public, max-age=600, stale-while-revalidate=60',

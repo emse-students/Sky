@@ -18,6 +18,24 @@ describe('avatar placeholder helpers', () => {
     expect(servableImageType(null)).toBeNull();
   });
 
+  it('accepts avif and image/jpg', () => {
+    expect(servableImageType('image/avif')).toBe('image/avif');
+    expect(servableImageType('image/jpg')).toBe('image/jpg');
+  });
+
+  it('strips illegal XML characters and lone surrogates but keeps an emoji', () => {
+    const emoji = String.fromCodePoint(0x1f600);
+    expect(escapeXml('a' + String.fromCharCode(1) + 'b' + String.fromCharCode(0xd800) + 'c')).toBe(
+      'abc'
+    );
+    expect(escapeXml(emoji)).toBe(emoji);
+  });
+
+  it('takes a whole code point as initial', () => {
+    const emoji = String.fromCodePoint(0x1f600);
+    expect(initialsFromId(emoji + 'x.y')).toBe(emoji + 'Y');
+  });
+
   it('derives at most two initials from a prenom.nom id', () => {
     expect(initialsFromId('ada.lovelace.2020')).toBe('AL');
   });
