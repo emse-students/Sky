@@ -20,9 +20,17 @@ const SERVABLE_IMAGE_TYPES = new Set([
  * U+FFFF): one such character makes a browser refuse the whole SVG.
  */
 function stripIllegalXml(value: string): string {
-  return value
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
-    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
+  let out = '';
+  // Iterating by code point: a well-formed pair arrives whole, a lone surrogate alone.
+  for (const ch of value) {
+    const code = ch.codePointAt(0) as number;
+    const lone = code >= 0xd800 && code <= 0xdfff;
+    const control = code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d;
+    if (!lone && !control && code !== 0xfffe && code !== 0xffff) {
+      out += ch;
+    }
+  }
+  return out;
 }
 
 /**
