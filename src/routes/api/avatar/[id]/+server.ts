@@ -2,6 +2,11 @@ import type { RequestHandler } from './$types';
 import { getPersonById, getPersonAuthSub } from '#lib/server/database.js';
 import { getPersonInitials } from '#lib/utils/format.js';
 import { OUTBOUND_BUDGET_MS } from '#lib/server/outbound.js';
+import {
+  initialsFromId,
+  placeholderSvg,
+  servableImageType,
+} from '#lib/server/avatar-placeholder.js';
 
 // Environment variable - loaded by Bun or SvelteKit
 const MIGALLERY_API_KEY = process.env.MIGALLERY_API_KEY;
@@ -60,6 +65,16 @@ export const GET: RequestHandler = async ({ params }) => {
       response = null;
     }
 
+    // Only a raster image is forwarded: a scriptable type (SVG, HTML) from upstream would run on
+    // this origin, so it is treated like no photo - and said, because upstream should never send one.
+    const imageType = response?.ok ? servableImageType(response.headers.get('content-type')) : null;
+    if (response?.ok && !imageType) {
+      console.error(
+        `[Avatar API] MiGallery answered a non-image type (${response.headers.get('content-type')}) - not forwarded`
+      );
+      response = null;
+    }
+
     if (!response || !response.ok) {
       // Not logged, at any level: a placeholder record and a linked account with no photo are the
       // ordinary state of most of the tree, and one line per faceless star is one line per star.
@@ -71,31 +86,13 @@ export const GET: RequestHandler = async ({ params }) => {
           initials = getPersonInitials(person);
         } else {
           // Fallback: extract from ID format (prenom.nom)
-          initials = id
-            .split('.')
-            .slice(0, 2)
-            .map((part: string) => part.charAt(0).toUpperCase())
-            .join('');
+          initials = initialsFromId(id);
         }
       } catch {
         // Double fallback
-        initials = id
-          .split('.')
-          .slice(0, 2)
-          .map((part: string) => part.charAt(0).toUpperCase())
-          .join('');
+        initials = initialsFromId(id);
       }
-      // Return a placeholder SVG avatar
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
-				<defs>
-					<linearGradient id="grad" x1="0%" y1="0%" x2="100%" y2="100%">
-						<stop offset="0%" style="stop-color:#667eea;stop-opacity:1" />
-						<stop offset="100%" style="stop-color:#764ba2;stop-opacity:1" />
-					</linearGradient>
-				</defs>
-				<rect width="200" height="200" fill="url(#grad)"/>
-				<text x="100" y="120" font-family="Arial, sans-serif" font-size="80" fill="white" text-anchor="middle" font-weight="bold">${initials}</text>
-			</svg>`;
+      const svg = placeholderSvg(initials);
       return new Response(svg, {
         headers: {
           'Content-Type': 'image/svg+xml',
@@ -108,11 +105,10 @@ export const GET: RequestHandler = async ({ params }) => {
 
     // Forward the image with appropriate headers
     const imageBuffer = await response.arrayBuffer();
-    const contentType = response.headers.get('content-type') || 'image/jpeg';
 
     return new Response(imageBuffer, {
       headers: {
-        'Content-Type': contentType,
+        'Content-Type': imageType as string,
         // Short cache + revalidation: a new photo appears quickly without a hard
         // refresh, while avoiding a re-download on every view.
         'Cache-Control': 'public, max-age=600, stale-while-revalidate=60',

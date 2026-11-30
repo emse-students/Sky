@@ -131,3 +131,41 @@ describe('Avatar API degrades on an upstream it cannot use', () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 });
+
+describe('Avatar API hardening', () => {
+  it('escapes the initials derived from an unknown id in the placeholder SVG', async () => {
+    (getPersonById as Mock).mockReturnValue(null);
+    (getPersonAuthSub as Mock).mockReturnValue(null);
+    const event = {
+      params: { id: '<.&' },
+    } as unknown as RequestEvent<{ id: string }, '/api/avatar/[id]'>;
+
+    const response: Response = await getAvatar(event);
+    const body = await response.text();
+
+    expect(response.headers.get('Content-Type')).toBe('image/svg+xml');
+    expect(body).toContain('&lt;&amp;');
+    expect(body).not.toContain('><</text>');
+  });
+
+  it('does not forward a scriptable upstream type; it falls back to initials', async () => {
+    (getPersonById as Mock).mockReturnValue({ id: 'a.b', prenom: 'Ada', nom: 'BOB' });
+    (getPersonAuthSub as Mock).mockReturnValue('photo-key');
+    stubFetch(
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        arrayBuffer: () => Promise.resolve(new ArrayBuffer(10)),
+        headers: { get: () => 'image/svg+xml' },
+      })
+    );
+    const event = {
+      params: { id: 'a.b' },
+    } as unknown as RequestEvent<{ id: string }, '/api/avatar/[id]'>;
+
+    const response: Response = await getAvatar(event);
+
+    expect(response.headers.get('Content-Type')).toBe('image/svg+xml');
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+  });
+});
