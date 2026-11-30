@@ -186,6 +186,8 @@
   "api_unauthorized": "Non autorisé",
   "api_admin_only": "Réservé aux administrateurs",
   "api_invalid_relation_type": "Type de lien invalide",
+  "api_invalid_body": "Requête invalide",
+  "api_name_too_long": "Les noms sont limités à {max} caractères.",
   "api_promo_required": "La promotion est obligatoire.",
   "api_promo_invalid": "La promotion doit être un nombre supérieur ou égal à {min}.",
   "api_target_or_new_required": "targetId ou newPerson requis",
