@@ -19,7 +19,16 @@ export async function readJsonObject(request: Request): Promise<Record<string, u
   return null;
 }
 
-const CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/;
+/** True when the string holds a C0 or C1 control character (or DEL). */
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * The 400 answer for a first or last name a client sent, or `null` when it is acceptable: a
@@ -36,7 +45,7 @@ export function nameError(
   if (value.trim().length > MAX_NAME_LENGTH) {
     return Response.json({ error: m.api_name_too_long({ max: MAX_NAME_LENGTH }) }, { status: 400 });
   }
-  if (CONTROL_CHARS.test(value)) {
+  if (hasControlChar(value)) {
     return Response.json({ error: m.api_invalid_body() }, { status: 400 });
   }
   return null;
