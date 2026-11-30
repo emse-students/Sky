@@ -22,7 +22,13 @@ vi.mock('#lib/server/database.js', () => ({
 
 import { POST, DELETE } from '../src/routes/api/relationships/+server';
 import { PUT } from '../src/routes/api/relatives/[id]/+server';
-import { createPlaceholderAndLink } from '#lib/server/database.js';
+import {
+  addParrainage,
+  createPlaceholderAndLink,
+  getRelationshipById,
+  removeRelationshipById,
+  updatePlaceholderIdentity,
+} from '#lib/server/database.js';
 
 const user = { id: 'me.me', role: 'user' };
 const event = (body: string, params = {}) =>
@@ -32,7 +38,11 @@ const event = (body: string, params = {}) =>
     params,
   }) as unknown as RequestEvent<never, never>;
 
+import { beforeEach } from 'vitest';
+
 describe('entourage input validation', () => {
+  beforeEach(() => vi.clearAllMocks());
+
   it('answers 400 on malformed JSON instead of throwing', async () => {
     expect((await POST(event('{oops') as never)).status).toBe(400);
     expect((await DELETE(event('[]') as never)).status).toBe(400);
@@ -74,5 +84,80 @@ describe('entourage input validation', () => {
       }) as never
     );
     expect(res.status).toBe(400);
+  });
+
+  it('rejects an invalid role, a non-object newPerson and a control character', async () => {
+    const base = {
+      type: 'parrainage',
+      newPerson: { firstName: 'Ada', lastName: 'Doe', level: 2024 },
+    };
+    expect((await POST(event(JSON.stringify({ ...base, role: 'cousin' })) as never)).status).toBe(
+      400
+    );
+    expect(
+      (await POST(event(JSON.stringify({ type: 'parrainage', newPerson: 'Ada' })) as never)).status
+    ).toBe(400);
+    const bell = String.fromCharCode(7);
+    const res = await POST(
+      event(
+        JSON.stringify({ ...base, newPerson: { ...base.newPerson, firstName: 'A' + bell } })
+      ) as never
+    );
+    expect(res.status).toBe(400);
+  });
+
+  describe('positive paths', () => {
+    it('POST creates a trimmed new person and links it', async () => {
+      const res = await POST(
+        event(
+          JSON.stringify({
+            type: 'parrainage',
+            role: 'parrain',
+            newPerson: { firstName: '  Ada ', lastName: ' Doe  ', level: 2020 },
+          })
+        ) as never
+      );
+      expect(res.status).toBe(200);
+      expect(await res.json()).toEqual({ success: true, personId: 'new.id' });
+      expect(createPlaceholderAndLink).toHaveBeenCalledWith(
+        'Ada',
+        'Doe',
+        2020,
+        'me.me',
+        'me.me',
+        'parrain',
+        'parrainage',
+        []
+      );
+    });
+
+    it('POST links an existing target', async () => {
+      const res = await POST(
+        event(JSON.stringify({ type: 'parrainage', role: 'fillot', targetId: 'x.y' })) as never
+      );
+      expect(res.status).toBe(200);
+      expect(addParrainage).toHaveBeenCalledWith('me.me', 'x.y', 'parrainage', []);
+    });
+
+    it('PUT stores the trimmed identity', async () => {
+      const res = await PUT(
+        event(JSON.stringify({ prenom: ' Ada ', nom: ' Doe ', level: 2020 }), {
+          id: 'a.b',
+        }) as never
+      );
+      expect(res.status).toBe(200);
+      expect(updatePlaceholderIdentity).toHaveBeenCalledWith('a.b', 'Ada', 'Doe', 2020);
+    });
+
+    it('DELETE removes an existing link', async () => {
+      vi.mocked(getRelationshipById).mockReturnValueOnce({
+        id: 3,
+        source_id: 'me.me',
+        target_id: 'x.y',
+      } as never);
+      const res = await DELETE(event('{"relationshipId":3}') as never);
+      expect(res.status).toBe(200);
+      expect(removeRelationshipById).toHaveBeenCalledWith(3);
+    });
   });
 });

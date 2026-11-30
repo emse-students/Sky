@@ -18,7 +18,7 @@ import {
 } from '#lib/server/database.js';
 import { isValidPromo, isPromoWarningCode, MIN_PROMO } from '#lib/server/promo.js';
 import { m } from '#lib/paraglide/messages.js';
-import { isValidName, MAX_NAME_LENGTH, readJsonObject } from '#lib/server/request-body.js';
+import { isPlainObject, nameError, readJsonObject } from '#lib/server/request-body.js';
 
 /** Raw list of links (read). */
 export const GET: RequestHandler = () => {
@@ -56,7 +56,7 @@ interface AddRelationBody {
 }
 
 /** Coerce a promo (number | string) to an integer, or null. */
-function parseLevel(value: number | string | null | undefined): number | null {
+function parseLevel(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) {
     return value;
   }
@@ -95,6 +95,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return Response.json({ error: m.api_invalid_relation_type() }, { status: 400 });
   }
   const kind: RelationKind = type;
+  if (role !== 'parrain' && role !== 'fillot') {
+    return Response.json({ error: m.api_invalid_body() }, { status: 400 });
+  }
 
   // Center of the link: oneself by default. A user may also edit any node of
   // their own parrainage family (same connected component); an admin, anyone.
@@ -114,19 +117,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   // creation never leaves a record behind.
   let creation: { firstName: string; lastName: string; level: number } | null = null;
   if (!targetId) {
-    if (!isValidName(newPerson?.firstName) || !isValidName(newPerson?.lastName)) {
-      const tooLong =
-        (typeof newPerson?.firstName === 'string' &&
-          newPerson.firstName.length > MAX_NAME_LENGTH) ||
-        (typeof newPerson?.lastName === 'string' && newPerson.lastName.length > MAX_NAME_LENGTH);
-      return Response.json(
-        {
-          error: tooLong
-            ? m.api_name_too_long({ max: MAX_NAME_LENGTH })
-            : m.api_target_or_new_required(),
-        },
-        { status: 400 }
-      );
+    if (!isPlainObject(newPerson)) {
+      return Response.json({ error: m.api_target_or_new_required() }, { status: 400 });
+    }
+    const refused = nameError(newPerson.firstName) ?? nameError(newPerson.lastName);
+    if (refused) {
+      return refused;
     }
     const level = parseLevel(newPerson.level);
     // Promo is mandatory when creating a new star.
@@ -138,14 +134,17 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       return Response.json({ error: m.api_promo_invalid({ min: MIN_PROMO }) }, { status: 400 });
     }
     if (!confirmCreate) {
-      const candidates = findPeopleByName(newPerson.lastName, newPerson.firstName);
+      const candidates = findPeopleByName(
+        (newPerson.lastName as string).trim(),
+        (newPerson.firstName as string).trim()
+      );
       if (candidates.length > 0) {
         return Response.json({ needsConfirmation: true, candidates }, { status: 409 });
       }
     }
     creation = {
-      firstName: newPerson.firstName,
-      lastName: newPerson.lastName,
+      firstName: (newPerson.firstName as string).trim(),
+      lastName: (newPerson.lastName as string).trim(),
       level,
     };
   }

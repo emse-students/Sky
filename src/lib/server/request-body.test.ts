@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isValidName, MAX_NAME_LENGTH, readJsonObject } from './request-body.js';
+import { MAX_NAME_LENGTH, nameError, readJsonObject } from './request-body.js';
 
 const req = (body: string) => new Request('http://x/', { method: 'POST', body });
 
@@ -14,12 +14,17 @@ describe('readJsonObject', () => {
   });
 });
 
-describe('isValidName', () => {
-  it('accepts a normal name and rejects blank, long and non-string values', () => {
-    expect(isValidName('Ada')).toBe(true);
-    expect(isValidName('   ')).toBe(false);
-    expect(isValidName('x'.repeat(MAX_NAME_LENGTH + 1))).toBe(false);
-    expect(isValidName(42)).toBe(false);
-    expect(isValidName({ toString: () => 'x' })).toBe(false);
+describe('nameError', () => {
+  it('accepts a normal name, also with surrounding blanks', () => {
+    expect(nameError('Ada')).toBeNull();
+    expect(nameError('  Ada  ')).toBeNull();
+  });
+  it('refuses blank, long (after trimming), control-character and non-string values', async () => {
+    expect((nameError('   ') as Response).status).toBe(400);
+    expect((nameError('x'.repeat(MAX_NAME_LENGTH + 1)) as Response).status).toBe(400);
+    expect(nameError('x'.repeat(MAX_NAME_LENGTH) + '   ')).toBeNull();
+    expect((nameError('a' + String.fromCharCode(7)) as Response).status).toBe(400);
+    expect((nameError(42) as Response).status).toBe(400);
+    expect((nameError({ toString: () => 'x' }) as Response).status).toBe(400);
   });
 });
