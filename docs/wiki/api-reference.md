@@ -61,13 +61,13 @@ All require `requireAdmin` (403 otherwise).
 
 Under `src/routes/auth/` (pages/handlers, not `api/`):
 
-| Method   | Path             | Purpose                                          |
-| -------- | ---------------- | ------------------------------------------------ |
-| GET      | `/auth/login`    | Start OIDC (state/nonce + redirect to Authentik) |
-| GET      | `/auth/callback` | Authentik return: ICM gate, link, session        |
-| GET/POST | `/auth/logout`   | Delete session + cookie                          |
-| -        | `/auth/link`     | Disambiguation form (choose which record is you) |
-| -        | `/account`       | Self-service relink (SvelteKit `actions`)        |
+| Method | Path             | Purpose                                          |
+| ------ | ---------------- | ------------------------------------------------ |
+| GET    | `/auth/login`    | Start OIDC (state/nonce + redirect to Authentik) |
+| GET    | `/auth/callback` | Authentik return: ICM gate, link, session        |
+| POST   | `/auth/logout`   | Delete session + cookie                          |
+| -      | `/auth/link`     | Disambiguation form (choose which record is you) |
+| -      | `/account`       | Self-service relink (SvelteKit `actions`)        |
 
 See [authentication.md](authentication.md) and
 [identity-model.md](identity-model.md).
