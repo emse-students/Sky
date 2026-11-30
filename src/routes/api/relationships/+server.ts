@@ -18,6 +18,7 @@ import {
 } from '#lib/server/database.js';
 import { isValidPromo, isPromoWarningCode, MIN_PROMO } from '#lib/server/promo.js';
 import { m } from '#lib/paraglide/messages.js';
+import { isValidName, MAX_NAME_LENGTH, readJsonObject } from '#lib/server/request-body.js';
 
 /** Raw list of links (read). */
 export const GET: RequestHandler = () => {
@@ -82,7 +83,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return Response.json({ error: m.api_unauthenticated() }, { status: 401 });
   }
 
-  const body = (await request.json()) as AddRelationBody;
+  const raw = await readJsonObject(request);
+  if (!raw) {
+    return Response.json({ error: m.api_invalid_body() }, { status: 400 });
+  }
+  const body = raw as AddRelationBody;
   const { type, role = 'fillot', targetId, newPerson, confirmCreate, centerId } = body;
   const acknowledged = Array.isArray(body.confirm) ? body.confirm.filter(isPromoWarningCode) : [];
 
@@ -93,6 +98,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
   // Center of the link: oneself by default. A user may also edit any node of
   // their own parrainage family (same connected component); an admin, anyone.
+  if (
+    (centerId !== undefined && typeof centerId !== 'string') ||
+    (targetId !== undefined && typeof targetId !== 'string')
+  ) {
+    return Response.json({ error: m.api_invalid_body() }, { status: 400 });
+  }
   const center = centerId ?? user.id;
   if (center !== user.id && user.role !== 'admin' && !isSameFamily(user.id, center)) {
     return Response.json({ error: m.api_unauthorized() }, { status: 403 });
@@ -103,8 +114,19 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   // creation never leaves a record behind.
   let creation: { firstName: string; lastName: string; level: number } | null = null;
   if (!targetId) {
-    if (!newPerson?.firstName || !newPerson?.lastName) {
-      return Response.json({ error: m.api_target_or_new_required() }, { status: 400 });
+    if (!isValidName(newPerson?.firstName) || !isValidName(newPerson?.lastName)) {
+      const tooLong =
+        (typeof newPerson?.firstName === 'string' &&
+          newPerson.firstName.length > MAX_NAME_LENGTH) ||
+        (typeof newPerson?.lastName === 'string' && newPerson.lastName.length > MAX_NAME_LENGTH);
+      return Response.json(
+        {
+          error: tooLong
+            ? m.api_name_too_long({ max: MAX_NAME_LENGTH })
+            : m.api_target_or_new_required(),
+        },
+        { status: 400 }
+      );
     }
     const level = parseLevel(newPerson.level);
     // Promo is mandatory when creating a new star.
@@ -183,9 +205,9 @@ export const DELETE: RequestHandler = async ({ request, locals }) => {
     return Response.json({ error: m.api_unauthenticated() }, { status: 401 });
   }
 
-  const body = (await request.json()) as { relationshipId?: number };
-  const { relationshipId } = body;
-  if (!relationshipId) {
+  const body = await readJsonObject(request);
+  const relationshipId = body?.relationshipId;
+  if (typeof relationshipId !== 'number' || !Number.isInteger(relationshipId) || !relationshipId) {
     return Response.json({ error: m.api_relationship_id_missing() }, { status: 400 });
   }
 

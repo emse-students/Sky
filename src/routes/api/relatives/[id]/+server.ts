@@ -8,6 +8,7 @@ import {
 } from '#lib/server/database.js';
 import { isValidPromo, MIN_PROMO } from '#lib/server/promo.js';
 import { m } from '#lib/paraglide/messages.js';
+import { isValidName, MAX_NAME_LENGTH, readJsonObject } from '#lib/server/request-body.js';
 
 /**
  * Edit or delete a placeholder relative (a parrain/fillot not yet linked to a
@@ -43,13 +44,21 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
   if (!canManage(locals, params.id)) {
     return Response.json({ error: m.api_unauthorized() }, { status: 403 });
   }
-  const data = (await request.json()) as {
-    prenom?: string;
-    nom?: string;
-    level?: number | string | null;
-  };
+  const data = await readJsonObject(request);
+  if (!data) {
+    return Response.json({ error: m.api_invalid_body() }, { status: 400 });
+  }
   const level = parseLevel(data.level);
-  if (!data.prenom?.trim() || !data.nom?.trim() || level === null) {
+  if (!isValidName(data.prenom) || !isValidName(data.nom) || level === null) {
+    const tooLong = [data.prenom, data.nom].some(
+      (v) => typeof v === 'string' && v.length > MAX_NAME_LENGTH
+    );
+    if (tooLong) {
+      return Response.json(
+        { error: m.api_name_too_long({ max: MAX_NAME_LENGTH }) },
+        { status: 400 }
+      );
+    }
     return Response.json({ error: m.modal_required_fields() }, { status: 400 });
   }
   // Reject typos: no promotion predates the school's founding year.
