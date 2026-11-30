@@ -76,7 +76,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       return Response.json({ error: 'Person not found' }, { status: 404 });
     }
     console.error('Merge failed:', error);
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    return Response.json({ error: 'Merge failed', details: message }, { status: 500 });
+    return Response.json({ error: 'Merge failed' }, { status: 500 });
   }
 };
