@@ -270,10 +270,6 @@
     window.location.href = '/auth/login';
   }
 
-  function handleLogout() {
-    window.location.href = '/auth/logout';
-  }
-
   function goToMyProfile() {
     if (user?.id && peopleMap.has(user.id)) {
       // selectStar, not a bare set: when the star is already selected (it is, after the landing)
@@ -549,10 +545,13 @@
                   <LocaleSwitcher />
                 </div>
                 <div class="menu-divider"></div>
-                <button onclick={handleLogout} class="menu-item logout">
-                  <LogOut size={16} />
-                  {m.nav_logout()}
-                </button>
+                <!-- POST, never a link: a GET that ends the session can be fired by any other site. -->
+                <form method="POST" action="/auth/logout" class="logout-form">
+                  <button type="submit" class="menu-item logout">
+                    <LogOut size={16} />
+                    {m.nav_logout()}
+                  </button>
+                </form>
               </div>
             {/if}
           </div>
@@ -990,6 +989,10 @@
     top: -10px;
     height: 10px;
   }
+  .logout-form {
+    display: contents;
+  }
+
   .menu-item {
     width: 100%;
     display: flex;

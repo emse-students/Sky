@@ -186,6 +186,8 @@
   "api_unauthorized": "Not authorized",
   "api_admin_only": "Administrators only",
   "api_invalid_relation_type": "Invalid link type",
+  "api_invalid_body": "Invalid request",
+  "api_name_too_long": "Names are limited to {max} characters.",
   "api_promo_required": "Class year is required.",
   "api_promo_invalid": "Class year must be a number greater than or equal to {min}.",
   "api_target_or_new_required": "targetId or newPerson required",

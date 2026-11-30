@@ -18,6 +18,7 @@ import {
 } from '#lib/server/database.js';
 import { isValidPromo, isPromoWarningCode, MIN_PROMO } from '#lib/server/promo.js';
 import { m } from '#lib/paraglide/messages.js';
+import { isPlainObject, nameError, readJsonObject } from '#lib/server/request-body.js';
 
 /** Raw list of links (read). */
 export const GET: RequestHandler = () => {
@@ -55,7 +56,7 @@ interface AddRelationBody {
 }
 
 /** Coerce a promo (number | string) to an integer, or null. */
-function parseLevel(value: number | string | null | undefined): number | null {
+function parseLevel(value: unknown): number | null {
   if (typeof value === 'number' && Number.isFinite(value)) {
     return value;
   }
@@ -82,7 +83,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return Response.json({ error: m.api_unauthenticated() }, { status: 401 });
   }
 
-  const body = (await request.json()) as AddRelationBody;
+  const raw = await readJsonObject(request);
+  if (!raw) {
+    return Response.json({ error: m.api_invalid_body() }, { status: 400 });
+  }
+  const body = raw as AddRelationBody;
   const { type, role = 'fillot', targetId, newPerson, confirmCreate, centerId } = body;
   const acknowledged = Array.isArray(body.confirm) ? body.confirm.filter(isPromoWarningCode) : [];
 
@@ -90,9 +95,18 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return Response.json({ error: m.api_invalid_relation_type() }, { status: 400 });
   }
   const kind: RelationKind = type;
+  if (role !== 'parrain' && role !== 'fillot') {
+    return Response.json({ error: m.api_invalid_body() }, { status: 400 });
+  }
 
   // Center of the link: oneself by default. A user may also edit any node of
   // their own parrainage family (same connected component); an admin, anyone.
+  if (
+    (centerId !== undefined && typeof centerId !== 'string') ||
+    (targetId !== undefined && typeof targetId !== 'string')
+  ) {
+    return Response.json({ error: m.api_invalid_body() }, { status: 400 });
+  }
   const center = centerId ?? user.id;
   if (center !== user.id && user.role !== 'admin' && !isSameFamily(user.id, center)) {
     return Response.json({ error: m.api_unauthorized() }, { status: 403 });
@@ -103,8 +117,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   // creation never leaves a record behind.
   let creation: { firstName: string; lastName: string; level: number } | null = null;
   if (!targetId) {
-    if (!newPerson?.firstName || !newPerson?.lastName) {
+    if (!isPlainObject(newPerson)) {
       return Response.json({ error: m.api_target_or_new_required() }, { status: 400 });
+    }
+    const refused = nameError(newPerson.firstName) ?? nameError(newPerson.lastName);
+    if (refused) {
+      return refused;
     }
     const level = parseLevel(newPerson.level);
     // Promo is mandatory when creating a new star.
@@ -116,14 +134,17 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       return Response.json({ error: m.api_promo_invalid({ min: MIN_PROMO }) }, { status: 400 });
     }
     if (!confirmCreate) {
-      const candidates = findPeopleByName(newPerson.lastName, newPerson.firstName);
+      const candidates = findPeopleByName(
+        (newPerson.lastName as string).trim(),
+        (newPerson.firstName as string).trim()
+      );
       if (candidates.length > 0) {
         return Response.json({ needsConfirmation: true, candidates }, { status: 409 });
       }
     }
     creation = {
-      firstName: newPerson.firstName,
-      lastName: newPerson.lastName,
+      firstName: (newPerson.firstName as string).trim(),
+      lastName: (newPerson.lastName as string).trim(),
       level,
     };
   }
@@ -183,9 +204,9 @@ export const DELETE: RequestHandler = async ({ request, locals }) => {
     return Response.json({ error: m.api_unauthenticated() }, { status: 401 });
   }
 
-  const body = (await request.json()) as { relationshipId?: number };
-  const { relationshipId } = body;
-  if (!relationshipId) {
+  const body = await readJsonObject(request);
+  const relationshipId = body?.relationshipId;
+  if (typeof relationshipId !== 'number' || !Number.isInteger(relationshipId) || !relationshipId) {
     return Response.json({ error: m.api_relationship_id_missing() }, { status: 400 });
   }
 

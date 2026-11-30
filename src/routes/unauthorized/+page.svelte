@@ -23,7 +23,9 @@
   <h1>{m.unauthorized_title()}</h1>
   <p>{m.unauthorized_body()}</p>
   <p class="hint">{m.unauthorized_hint()}</p>
-  <a class="back" href="/auth/logout">{m.common_logout()}</a>
+  <form method="POST" action="/auth/logout">
+    <button class="back" type="submit">{m.common_logout()}</button>
+  </form>
 </div>
 
 <style>
@@ -67,7 +69,9 @@
     border-radius: 9999px;
     background: #334155;
     color: #e2e8f0;
-    text-decoration: none;
+    border: none;
+    font: inherit;
+    cursor: pointer;
     transition: background 0.2s;
   }
 

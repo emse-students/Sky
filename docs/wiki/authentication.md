@@ -90,8 +90,8 @@ Sessions are opaque and server-resolved; nothing signed is stored client-side.
   secure, `sameSite=lax`, `expires` matched to the DB row.
 - **Resolution**: `getSessionPerson(token)` joins `sessions` to `people` and is
   called by `sessionHandler` on every request.
-- **Logout** (`auth/logout`): `deleteSession(token)` + clear the cookie. Both GET
-  and POST are accepted (plain link or form). The Authentik SSO session is left
+- **Logout** (`auth/logout`): `deleteSession(token)` + clear the cookie. POST only
+  (a form button; a GET answers 405 so another site cannot end a session). The Authentik SSO session is left
   intact.
 - **Housekeeping**: the callback calls `deleteExpiredSessions()` and
   `deleteExpiredPendingLinks()` on each login.
