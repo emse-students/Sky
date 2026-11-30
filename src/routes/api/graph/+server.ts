@@ -6,8 +6,8 @@ export const GET: RequestHandler = () => {
     const data = exportGraphData();
     return Response.json(data);
   } catch (error) {
+    // The cause stays in the server log; the client gets no internal message (paths, SQL).
     console.error('Error fetching graph data:', error);
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    return Response.json({ error: 'Failed to load graph data', details: message }, { status: 500 });
+    return Response.json({ error: 'Failed to load graph data' }, { status: 500 });
   }
 };
