@@ -16,11 +16,13 @@
   let lastCamX = Number.NaN;
   let lastCamY = Number.NaN;
   let scheduled = false;
+  let frame = 0;
+  let destroyed = false;
 
   function scheduleDraw() {
-    if (scheduled || !ctx) return;
+    if (scheduled || !ctx || destroyed) return;
     scheduled = true;
-    requestAnimationFrame(() => {
+    frame = requestAnimationFrame(() => {
       scheduled = false;
       draw();
     });
@@ -43,6 +45,9 @@
     scheduleDraw(); // initial paint
 
     return () => {
+      // A frame still queued would run after Svelte nulled `canvas` and throw on it.
+      destroyed = true;
+      cancelAnimationFrame(frame);
       window.removeEventListener('resize', resize);
       unsubscribe();
     };
@@ -96,7 +101,7 @@
   }
 
   function draw() {
-    if (!ctx || !gradient) {
+    if (!ctx || !gradient || !canvas) {
       return;
     }
     ctx.fillStyle = gradient;
