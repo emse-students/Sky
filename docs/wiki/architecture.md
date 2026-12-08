@@ -103,7 +103,8 @@ Server logic lives in `src/lib/server/`:
 | -------------- | --------------------------------------------------------------------------------------- |
 | `database.ts`  | All SQLite access: people, relationships, sessions, linking, merge, positions recompute |
 | `oidc.ts`      | Authentik OIDC flow (authorize URL, code exchange, userinfo, claims)                    |
-| `positions.ts` | Pure ForceAtlas2 layout of the graph                                                    |
+| `positions.ts` | Pure ForceAtlas2 layout of the graph, crossings then repaired by `untangle.ts`          |
+| `untangle.ts`  | Local removal of link crossings; `planarity.ts` says whether zero was reachable         |
 | `session.ts`   | The `sky_session` cookie helpers                                                        |
 | `link.ts`      | The `__pending_link` cookie name (ambiguous-login token)                                |
 | `guards.ts`    | `requireAdmin(locals)`                                                                  |
