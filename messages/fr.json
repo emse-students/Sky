@@ -282,5 +282,12 @@
   "handoff_as_next": "Tu vas être connecté en tant que {next}.",
   "handoff_switch": "Tu es connecté en tant que {current}. Continuer en tant que {next} ?",
   "handoff_continue": "Continuer",
-  "handoff_cancel": "Annuler"
+  "handoff_cancel": "Annuler",
+  "sky3d_title": "Ciel en 3D (prototype) - Sky",
+  "sky3d_back": "Retour à la carte",
+  "sky3d_hint": "Glisser pour tourner, molette ou pincer pour zoomer, toucher une étoile pour s'en approcher.",
+  "sky3d_loading": "Chargement du ciel...",
+  "sky3d_empty": "Le ciel est vide pour l'instant.",
+  "sky3d_unsupported": "Ton appareil ne permet pas l'affichage en 3D (WebGL indisponible).",
+  "sky3d_canvas_label": "Le ciel des parrainages en trois dimensions"
 }

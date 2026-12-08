@@ -36,7 +36,8 @@
     "graphology-components": "^1.5.4",
     "graphology-layout": "^0.6.1",
     "graphology-layout-forceatlas2": "^0.10.1",
-    "jose": "^6.2.19"
+    "jose": "^6.2.19",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@inlang/paraglide-js": "^2.29.3",
@@ -45,6 +46,7 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "^1.4.5",
+    "@types/three": "^0.187.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "husky": "^9.1.7",
     "jsdom": "^31.0.1",
