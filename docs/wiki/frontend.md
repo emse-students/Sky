@@ -219,3 +219,14 @@ When adding UI: add the key to both `fr.json` and `en.json`, keep text ASCII
 (straight quotes/apostrophes, hyphens; ellipsis `…` allowed), and never leave a
 French literal in code. Changing a component that carries a translated string
 usually means updating its message keys in the same change.
+
+## The 3D sky prototype (`/ciel-3d`, 2026-12-08)
+
+A PROTOTYPE beside the map, not in place of it (owner, 2026-12-08: judge the feel on a computer and
+a phone first). `Sky3DCanvas.svelte` draws every star with three.js, imported by that component only
+(dynamic `import('three')`), so the main map never downloads it. Coordinates come from
+`src/lib/utils/sky3d.ts`: x and y are the 2D layout (`positions.json`), z is the promotion
+(`PROMO_STEP` per year, from the median promotion), so each godparent link climbs one generation and
+a family is a volume. Rendering is on demand like the 2D map (a frame only while the camera moves);
+OrbitControls turn and zoom, a click (not a drag) on a star flies the camera to it and names it.
+No WebGL: a notice, nothing else. Same data and access rule as the map.

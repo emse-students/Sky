@@ -282,5 +282,12 @@
   "handoff_as_next": "You are about to be signed in as {next}.",
   "handoff_switch": "You are signed in as {current}. Continue as {next}?",
   "handoff_continue": "Continue",
-  "handoff_cancel": "Cancel"
+  "handoff_cancel": "Cancel",
+  "sky3d_title": "3D sky (prototype) - Sky",
+  "sky3d_back": "Back to the map",
+  "sky3d_hint": "Drag to turn, scroll or pinch to zoom, tap a star to fly to it.",
+  "sky3d_loading": "Loading the sky...",
+  "sky3d_empty": "The sky is empty for now.",
+  "sky3d_unsupported": "Your device cannot show 3D (WebGL is unavailable).",
+  "sky3d_canvas_label": "The godparent sky in three dimensions"
 }
