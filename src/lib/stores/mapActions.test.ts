@@ -14,7 +14,7 @@ import { graphStore, selectedPersonId } from './graphStore';
 
 function fakeDriver(): Sky3DDriver {
   return {
-    frameStar: vi.fn(),
+    frameStar: vi.fn((id: string) => id !== 'missing'),
     showWholeSky: vi.fn(),
     zoomBy: vi.fn(),
     land: vi.fn(() => Promise.resolve()),
@@ -37,6 +37,8 @@ describe('map actions reach the view on screen', () => {
     zoomBy(2);
     showWholeSky();
     expect(driver.frameStar).toHaveBeenCalledWith('anyone');
+    // A star absent from the 3D sky is reported, as the 2D map reports one with no position.
+    expect(frameStar('missing')).toBe(false);
     expect(driver.zoomBy).toHaveBeenCalledWith(2);
     expect(driver.showWholeSky).toHaveBeenCalled();
     expect(get(cameraStore)).toEqual(before);

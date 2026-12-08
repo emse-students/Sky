@@ -371,9 +371,17 @@
         done: () => void;
       }
       let tween: Tween | null = null;
+      /** The star the camera is flying to frame, so a second ask for it does not restart the flight. */
+      let framing: number | null = null;
+      /**
+       * The landing back onto the 2D map, while it runs: nothing else may move the camera, or the map
+       * would take over from a camera still in flight and jump.
+       */
+      let landing: Promise<void> | null = null;
       const fly = (to: Partial<Pose>, ms: number, liftTo = lift): Promise<void> =>
         new Promise((resolve) => {
           tween?.done();
+          framing = null;
           const from = pose();
           const full: Pose = { ...from, ...to };
           full.azimuth = nearAngle(from.azimuth, full.azimuth);
@@ -412,6 +420,7 @@
         if (t >= 1) {
           const done = tween.done;
           tween = null;
+          framing = null;
           done();
         }
       };
@@ -446,6 +455,7 @@
       };
 
       const frameIndex = (i: number): void => {
+        if (landing || framing === i) return;
         const centre = starAt(i);
         const radius = familyRadius(i, lift);
         const now = pose();
@@ -458,6 +468,7 @@
           },
           900
         );
+        framing = i;
       };
 
       // ---- Labels -------------------------------------------------------------------------------
@@ -573,7 +584,7 @@
       const onUp = (e: PointerEvent): void => {
         const start = down;
         down = null;
-        if (!start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+        if (landing || !start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
         const hit = pick(e.clientX, e.clientY);
         if (start.button === 1) {
           const now = performance.now();
@@ -610,15 +621,23 @@
         if (e.button === 1) e.preventDefault();
       };
       const onContextMenu = (e: MouseEvent): void => e.preventDefault();
+      const onCancel = (): void => {
+        down = null;
+      };
       canvas.addEventListener('pointerdown', onDownCapture, { capture: true });
       canvas.addEventListener('pointerup', onUp);
+      canvas.addEventListener('pointercancel', onCancel);
       canvas.addEventListener('pointermove', onMove);
       canvas.addEventListener('mousedown', onMouseDown);
       canvas.addEventListener('contextmenu', onContextMenu);
 
       // ---- Keyboard: the SolidWorks view keys ---------------------------------------------------
       const onKey = (e: KeyboardEvent): void => {
-        if (typing(e) || e.metaKey || e.altKey) return;
+        // Ctrl is only the pan modifier of the arrows: Ctrl + F and Ctrl + Z stay the browser's.
+        // Keys pressed in the person sheet scroll it, they do not turn the sky.
+        if (typing(e) || e.metaKey || e.altKey || landing) return;
+        if (e.ctrlKey && !e.key.startsWith('Arrow')) return;
+        if ((e.target as Element | null)?.closest?.('[role="dialog"]')) return;
         const p = pose();
         const step = e.shiftKey ? Math.PI / 2 : Math.PI / 12;
         const panStep = p.distance * tanHalf * 0.4;
@@ -713,22 +732,28 @@
       const driver: Sky3DDriver = {
         frameStar(personId) {
           const i = index.get(personId);
-          if (i !== undefined) frameIndex(i);
+          if (i === undefined) return false;
+          frameIndex(i);
+          return true;
         },
         showWholeSky() {
-          void fly(wholeSkyPose(), 800);
+          if (!landing) void fly(wholeSkyPose(), 800);
         },
         zoomBy(factor) {
-          void fly({ distance: Math.max(controls.minDistance, pose().distance / factor) }, 300);
+          if (!landing)
+            void fly({ distance: Math.max(controls.minDistance, pose().distance / factor) }, 300);
         },
         land(view) {
+          if (landing) return landing;
           autoRotate.set(false);
+          controls.enabled = false;
           const top2D = topDownCamera(view, vp());
-          return fly(
+          landing = fly(
             { target: top2D.target, distance: top2D.eye.z, polar: TOP_POLAR, azimuth: SOUTH },
             900,
             0
           );
+          return landing;
         },
       };
       sky3dDriver.set(driver);
@@ -743,6 +768,7 @@
         window.removeEventListener('resize', onResize);
         canvas.removeEventListener('pointerdown', onDownCapture, { capture: true });
         canvas.removeEventListener('pointerup', onUp);
+        canvas.removeEventListener('pointercancel', onCancel);
         canvas.removeEventListener('pointermove', onMove);
         canvas.removeEventListener('mousedown', onMouseDown);
         canvas.removeEventListener('contextmenu', onContextMenu);
@@ -755,8 +781,14 @@
           set.material.dispose();
         }
         renderer.dispose();
+        // dispose() keeps the WebGL context: each round trip would take one more, up to the cap.
+        renderer.forceContextLoss();
       };
-    })();
+    })().catch((e: unknown) => {
+      console.error('[Sky3D] the 3D view failed to start:', e);
+      unsupported = true;
+      cleanup();
+    });
 
     return () => {
       disposed = true;

@@ -28,10 +28,14 @@ export const mapView = writable<MapView>('2d');
 
 /** What the 3D view answers while it is mounted: the same moves, in space. */
 export interface Sky3DDriver {
-  frameStar(personId: string): void;
+  /** False when the star is not in the 3D sky. */
+  frameStar(personId: string): boolean;
   showWholeSky(): void;
   zoomBy(factor: number): void;
-  /** Flatten the sky back onto the 2D `view`; resolves once the 3D camera shows exactly it. */
+  /**
+   * Flatten the sky back onto the 2D `view`; resolves once the 3D camera shows exactly it (no other
+   * move can interrupt it, and a second call returns the landing already under way).
+   */
   land(view: View): Promise<void>;
 }
 export const sky3dDriver = writable<Sky3DDriver | null>(null);
@@ -86,9 +90,9 @@ export function starView(personId: string): View | null {
 export function frameStar(personId: string, instant = false): boolean {
   const driver = get(sky3dDriver);
   if (driver) {
-    console.debug('[mapActions] frame in 3D', personId);
-    driver.frameStar(personId);
-    return true;
+    const framed = driver.frameStar(personId);
+    console.debug('[mapActions] frame in 3D', personId, framed ? '' : '(not in the sky)');
+    return framed;
   }
   const view = starView(personId);
   if (!view) {

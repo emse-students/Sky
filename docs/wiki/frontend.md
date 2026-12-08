@@ -236,7 +236,9 @@ towards the viewer; slow turn off by default; back to 2D on the selected star; S
 - **One motion.** `sky3d.ts` maps a 2D view to the top-down 3D camera that shows exactly it
   (`topDownCamera`, inverse `viewFromTopDown`). Opening, the 3D camera starts there and the sky
   lifts while the camera tilts; leaving (`toggleMapView`), the sky flattens onto the 2D view the map
-  then lands on (the selected star's neighbourhood, else the view before the switch). The sky lifts
+  then lands on (the selected star's neighbourhood, else the view before the switch). Nothing may
+  move the camera during the landing (gestures, keys and the map's actions wait): an interrupted
+  landing would hand the map a camera still in flight, and the view would jump. The sky lifts
   AROUND the depth of the selected star: lifting around the middle promotion sent a recent star
   straight past the camera.
 - **Depth is the promotion** (`PROMO_STEP` per year, recent towards the viewer). Colours are the 2D
@@ -248,7 +250,8 @@ towards the viewer; slow turn off by default; back to 2D on the selected star; S
 - **Controls, after SolidWorks**: middle drag turns, Ctrl + middle drag pans, Shift + middle drag
   zooms, the wheel zooms to the cursor, a middle click on a star makes it the centre of rotation, a
   middle double click or F shows the whole sky, arrows turn by 15 degrees (Shift: 90), Ctrl + arrows
-  pan, Z / Shift + Z zoom out / in. A left drag turns too and a right drag pans, because a touchpad
+  pan, Z / Shift + Z zoom out / in. Ctrl + F and Ctrl + Z stay the browser's, and keys pressed in
+  the person sheet scroll it. A left drag turns too and a right drag pans, because a touchpad
   has no middle button. A click selects (empty sky deselects; a tap on empty sky toggles the
   controls, as in 2D). Touch: one finger turns, two zoom and pan. The slow turn is a button (in 3D
   only) and stops at the first gesture. First-use hint per view (`sky.map3dHintSeen`).
