@@ -7,16 +7,31 @@
   pitch spans ~270 px (69% of the width) and would sit on the peek sheet, across the band where the
   framed neighbourhood is; the column costs 40 px (10%) at the edge the map uses least.
 
-  Buttons are not gestures: their moves go through `cameraStore.setTarget` and EASE, where a pinch
-  jumps. Each press starts from the camera's TARGET, so three quick presses compound to x8 instead
-  of restarting from the frame in flight.
+  Buttons are not gestures: their moves go through `mapActions` and EASE, where a pinch jumps, and
+  reach whichever view is on screen (2D map or 3D sky). The 2D/3D switch sits under "whole sky";
+  in 3D a slow-turn toggle follows it.
 -->
 <script lang="ts">
-  import { Plus, Minus, Maximize, LocateFixed, Info, X, Search } from '@lucide/svelte';
-  import { cameraStore } from '#lib/stores/cameraStore.js';
-  import { graphStore } from '#lib/stores/graphStore.js';
-  import { BUTTON_ZOOM_FACTOR, zoomAt, zoomBoundsFor } from '#lib/utils/camera.js';
-  import { showWholeSky } from '#lib/stores/mapActions.js';
+  import {
+    Plus,
+    Minus,
+    Maximize,
+    LocateFixed,
+    Info,
+    X,
+    Search,
+    Rotate3d,
+    Map as MapIcon,
+    RefreshCw,
+  } from '@lucide/svelte';
+  import { BUTTON_ZOOM_FACTOR } from '#lib/utils/camera.js';
+  import {
+    autoRotate,
+    mapView,
+    showWholeSky,
+    toggleMapView,
+    zoomBy,
+  } from '#lib/stores/mapActions.js';
   import { promoColor } from '#lib/utils/promoColor.js';
   import { m } from '#lib/paraglide/messages.js';
 
@@ -39,24 +54,6 @@
   const olderColor = promoColor(0, { min: 0, max: 1 });
   const recentColor = promoColor(1, { min: 0, max: 1 });
   const unknownColor = promoColor(null, null);
-
-  function viewport() {
-    return { width: window.innerWidth, height: window.innerHeight };
-  }
-
-  function zoomBy(factor: number) {
-    const cam = $cameraStore;
-    const vp = viewport();
-    const target = zoomAt(
-      { x: cam.targetX, y: cam.targetY, zoom: cam.targetZoom },
-      factor,
-      { x: vp.width / 2, y: vp.height / 2 },
-      vp,
-      zoomBoundsFor($graphStore.positions, vp)
-    );
-    console.debug('[MapControls] zoom x', factor, '->', target.zoom.toFixed(3));
-    cameraStore.setTarget(target.x, target.y, target.zoom);
-  }
 
   /**
    * Show the whole sky (user decision, 2026-09-25: the map opens on one's own star, and this
@@ -117,6 +114,27 @@
     <button onclick={fit} aria-label={m.map_fit()} title={m.map_fit()}>
       <Maximize size={20} />
     </button>
+    <button
+      onclick={() => void toggleMapView()}
+      aria-label={$mapView === '2d' ? m.map_view_3d() : m.map_view_2d()}
+      title={$mapView === '2d' ? m.map_view_3d() : m.map_view_2d()}
+    >
+      {#if $mapView === '2d'}
+        <Rotate3d size={20} />
+      {:else}
+        <MapIcon size={20} />
+      {/if}
+    </button>
+    {#if $mapView === '3d'}
+      <button
+        onclick={() => autoRotate.update((on) => !on)}
+        aria-label={$autoRotate ? m.map_autorotate_stop() : m.map_autorotate_start()}
+        title={$autoRotate ? m.map_autorotate_stop() : m.map_autorotate_start()}
+        aria-pressed={$autoRotate}
+      >
+        <RefreshCw size={20} />
+      </button>
+    {/if}
     {#if onMe}
       <button onclick={onMe} aria-label={m.map_me()} title={m.map_me()}>
         <LocateFixed size={20} />
