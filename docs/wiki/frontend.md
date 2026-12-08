@@ -220,13 +220,39 @@ When adding UI: add the key to both `fr.json` and `en.json`, keep text ASCII
 French literal in code. Changing a component that carries a translated string
 usually means updating its message keys in the same change.
 
-## The 3D sky prototype (`/ciel-3d`, 2026-12-08)
+## The 3D sky (the map's 2D/3D button, 2026-12-08)
 
-A PROTOTYPE beside the map, not in place of it (owner, 2026-12-08: judge the feel on a computer and
-a phone first). `Sky3DCanvas.svelte` draws every star with three.js, imported by that component only
-(dynamic `import('three')`), so the main map never downloads it. Coordinates come from
-`src/lib/utils/sky3d.ts`: x and y are the 2D layout (`positions.json`), z is the promotion
-(`PROMO_STEP` per year, from the median promotion), so each godparent link climbs one generation and
-a family is a volume. Rendering is on demand like the 2D map (a frame only while the camera moves);
-OrbitControls turn and zoom, a click (not a drag) on a star flies the camera to it and names it.
-No WebGL: a notice, nothing else. Same data and access rule as the map.
+The map has two views of the same sky. The 2D map opens; the 3D sky is a button in `MapControls`
+(under "whole sky"), on phones too. The prototype page `/ciel-3d` is gone: its address redirects
+to the map (`routes/ciel-3d/+server.ts`). Owner's decisions of 2026-12-08, all taken on the
+recommended option: the button lives in the map; 2D by default; names of the selection's
+neighbourhood and of the nearest stars; promotions written beside their layers; recent promotions
+towards the viewer; slow turn off by default; back to 2D on the selected star; SolidWorks controls.
+
+- **One set of stores.** `Sky3DCanvas.svelte` replaces `GraphCanvas` while `mapView` is `'3d'`;
+  the search, the person sheet, the focus chip, the buttons and the selection are the map's own.
+  `mapActions` (`frameStar`, `showWholeSky`, `zoomBy`) send each move to the view on screen: the 2D
+  camera, or the driver the 3D view registers (`sky3dDriver`) while it is mounted.
+- **One motion.** `sky3d.ts` maps a 2D view to the top-down 3D camera that shows exactly it
+  (`topDownCamera`, inverse `viewFromTopDown`). Opening, the 3D camera starts there and the sky
+  lifts while the camera tilts; leaving (`toggleMapView`), the sky flattens onto the 2D view the map
+  then lands on (the selected star's neighbourhood, else the view before the switch). The sky lifts
+  AROUND the depth of the selected star: lifting around the middle promotion sent a recent star
+  straight past the camera.
+- **Depth is the promotion** (`PROMO_STEP` per year, recent towards the viewer). Colours are the 2D
+  legend's: promotion ramp for stars, gold halo for the selection, official links solid, adoptions
+  dashed. Outside the selection's neighbourhood (focus depth) stars and links dim.
+- **Names** (`placeLabels`, pure): the selected star, its neighbourhood (40 at most, nearest
+  first), the hovered star, and up to 15 stars nearest the camera, each kept only if it overlaps no
+  name already kept. Promotion years sit beside their layers, never two closer than 18 px.
+- **Controls, after SolidWorks**: middle drag turns, Ctrl + middle drag pans, Shift + middle drag
+  zooms, the wheel zooms to the cursor, a middle click on a star makes it the centre of rotation, a
+  middle double click or F shows the whole sky, arrows turn by 15 degrees (Shift: 90), Ctrl + arrows
+  pan, Z / Shift + Z zoom out / in. A left drag turns too and a right drag pans, because a touchpad
+  has no middle button. A click selects (empty sky deselects; a tap on empty sky toggles the
+  controls, as in 2D). Touch: one finger turns, two zoom and pan. The slow turn is a button (in 3D
+  only) and stops at the first gesture. First-use hint per view (`sky.map3dHintSeen`).
+- **Rendering on demand**, like the 2D map: frames only while a tween, the damping or the slow turn
+  moves something. three.js is imported by `Sky3DCanvas` only, when the 3D view first opens.
+- The 3D layer sits at `z-index: 1`, the 2D canvas's level: without it the starfield (`z-index: 0`)
+  took every pointer event and only the keyboard reached the sky.

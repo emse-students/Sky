@@ -17,12 +17,14 @@
   } from '#lib/stores/graphStore.js';
   import StarfieldCanvas from '#lib/components/Canvas/StarfieldCanvas.svelte';
   import GraphCanvas from '#lib/components/Canvas/GraphCanvas.svelte';
+  import Sky3DCanvas from '#lib/components/Canvas/Sky3DCanvas.svelte';
   import MapControls from '#lib/components/Canvas/MapControls.svelte';
   import ProfileSheet from '#lib/components/ProfileSheet.svelte';
   import { sheetHeight, sheetLeavesMapUsable } from '#lib/utils/sheet.js';
   import { decideLanding } from '#lib/utils/landing.js';
   import {
     frameStar,
+    mapView,
     showWholeSky,
     TOP_BAR_HEIGHT,
     PHONE_TOP_INSET,
@@ -279,25 +281,30 @@
     }
   }
 
-  // First-visit hint: how to use the map, until the first touch or click anywhere. Remembered per
-  // browser; storage may be unavailable (private window), in which case it simply shows again.
-  const HINT_KEY = 'sky.mapHintSeen';
-  let showHint = false;
+  // First-visit hint: how to use the map, until the first touch or click anywhere - one per view,
+  // since the 3D sky's gestures are not the map's. Remembered per browser; storage may be
+  // unavailable (private window), in which case it simply shows again.
+  const HINT_KEYS = { '2d': 'sky.mapHintSeen', '3d': 'sky.map3dHintSeen' } as const;
+  let hintSeen = { '2d': true, '3d': true };
   let coarsePointer = false;
   onMount(() => {
     coarsePointer = window.matchMedia('(pointer: coarse)').matches;
-    try {
-      showHint = localStorage.getItem(HINT_KEY) !== '1';
-    } catch (e) {
-      console.debug('[Home] hint storage unavailable, showing the hint:', e);
-      showHint = true;
+    for (const view of ['2d', '3d'] as const) {
+      try {
+        hintSeen[view] = localStorage.getItem(HINT_KEYS[view]) === '1';
+      } catch (e) {
+        console.debug('[Home] hint storage unavailable, showing the hint:', e);
+        hintSeen[view] = false;
+      }
     }
   });
+  $: showHint = !hintSeen[$mapView];
   function dismissHint() {
     if (!showHint) return;
-    showHint = false;
+    const view = $mapView;
+    hintSeen = { ...hintSeen, [view]: true };
     try {
-      localStorage.setItem(HINT_KEY, '1');
+      localStorage.setItem(HINT_KEYS[view], '1');
     } catch (e) {
       console.debug('[Home] hint storage unavailable, not remembering the dismissal:', e);
     }
@@ -361,7 +368,11 @@
 <StarfieldCanvas />
 
 {#if isAuthenticated}
-  <GraphCanvas />
+  {#if $mapView === '3d'}
+    <Sky3DCanvas />
+  {:else}
+    <GraphCanvas />
+  {/if}
   <p class="sr-only" aria-live="polite">{mapSummary}</p>
   {#if showMapChrome && chromeVisible}
     <MapControls
@@ -373,7 +384,11 @@
   {/if}
   {#if showHint && !isLoading && chromeVisible}
     <div class="map-hint" role="status" style:--sheet-covered="{sheetCovered}px" transition:fade>
-      {coarsePointer ? m.map_hint_touch() : m.map_hint_pointer()}
+      {#if $mapView === '3d'}
+        {coarsePointer ? m.map_hint_3d_touch() : m.map_hint_3d_pointer()}
+      {:else}
+        {coarsePointer ? m.map_hint_touch() : m.map_hint_pointer()}
+      {/if}
     </div>
   {/if}
 
