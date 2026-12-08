@@ -7,6 +7,9 @@
  *   2. the components are packed as non-overlapping circles, biggest first;
  *   3. lone people (no link) are scattered deterministically on outer rings.
  *
+ * A family whose ForceAtlas2 drawing has crossings is repaired locally, keeping
+ * its look: see `untangle.ts`.
+ *
  * Pure and dependency-light (no DB, no filesystem): the caller reads the graph
  * and writes positions.json. Deterministic (hash-based scatter, fixed iteration
  * counts) so repeated runs on the same graph are stable.
@@ -17,6 +20,8 @@ import { connectedComponents } from 'graphology-components';
 import forceAtlas2 from 'graphology-layout-forceatlas2';
 import { circular } from 'graphology-layout';
 import { hashString } from '#lib/utils/format.js';
+import { isPlanar } from './planarity';
+import { untangle } from './untangle';
 
 export interface Point {
   x: number;
@@ -144,14 +149,48 @@ function layoutComponent(graph: Graph, comp: string[]): LaidOutComponent {
   const avgEdge = edgeCount > 0 ? edgeSum / edgeCount : 0;
   const scale = avgEdge > 1e-6 ? TARGET_EDGE_LENGTH / avgEdge : 1;
 
-  const nodes: Record<string, Point> = {};
-  let radius = 0;
+  const scaled: Record<string, Point> = {};
   for (const [id, p] of Object.entries(raw)) {
-    const point = { x: (p.x - cx) * scale, y: (p.y - cy) * scale };
-    nodes[id] = point;
-    radius = Math.max(radius, Math.hypot(point.x, point.y));
+    scaled[id] = { x: (p.x - cx) * scale, y: (p.y - cy) * scale };
+  }
+  const links = sub.mapEdges((_e, _a, source, target) => [source, target] as [string, string]);
+  const nodes = untangleComponent(comp, links, scaled);
+  let radius = 0;
+  for (const p of Object.values(nodes)) {
+    radius = Math.max(radius, Math.hypot(p.x, p.y));
   }
   return { nodes, radius: radius + COMPONENT_MARGIN };
+}
+
+/**
+ * Remove the crossings of a family's ForceAtlas2 drawing by local moves (`untangle`), keeping its
+ * look. Crossings that remain are reported with the one fact that tells their cause apart: a
+ * family that is not planar has no crossing-free drawing at all; a planar one means the local
+ * repair stopped short.
+ */
+function untangleComponent(
+  comp: string[],
+  links: [string, string][],
+  drawing: Record<string, Point>
+): Record<string, Point> {
+  const { pos, before, after } = untangle(comp, links, drawing, TARGET_EDGE_LENGTH);
+  if (before === 0) {
+    return pos;
+  }
+  if (after === 0) {
+    console.debug(
+      `[Positions] Untangled a family of ${comp.length} people: ${before} crossings removed`
+    );
+  } else if (isPlanar({ nodes: comp, edges: links })) {
+    console.warn(
+      `[Positions] A planar family of ${comp.length} people keeps ${after} of its ${before} crossings: the local repair found no further move`
+    );
+  } else {
+    console.warn(
+      `[Positions] A family of ${comp.length} people is not planar: ${after} of its ${before} crossings kept, zero is out of reach for any drawing`
+    );
+  }
+  return pos;
 }
 
 /**

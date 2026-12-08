@@ -194,6 +194,7 @@ function:
    (graphology) from a circular seed, recentered on its centroid, and rescaled so
    the average edge length equals `TARGET_EDGE_LENGTH` (180). Iterations scale
    with component size (200 / 400 / 600).
+   Then the component's crossings are removed by **local repair** (`untangle.ts`, below).
 2. Components are packed as **non-overlapping circles**, biggest first, each
    placed at the spot closest to the origin that does not overlap
    (`packCircles`/`findSpot`), with a `COMPONENT_MARGIN` (220) gap.
@@ -203,6 +204,34 @@ function:
 
 Determinism (hash-based scatter, fixed iteration counts) means repeated runs on
 the same graph are stable.
+
+### Removing crossings (2026-12-08)
+
+ForceAtlas2 gives the map its organic look but nothing in it forbids two links from crossing:
+measured on production on 2026-12-08, 99 of the 100 families are trees with none, and the one large
+family (753 people, 761 links, 9 cycles closed by adoptions) had 15. Every family is **planar**
+(networkx and `isPlanar` agree), so a drawing with no crossing exists for each.
+
+Two ways were tried; the owner chose the second (2026-12-08):
+
+- **Redraw from a planar embedding** (left-right test, de Fraysseix-Pach-Pollack grid drawing,
+  then a force relaxation whose every move is refused if it creates a crossing): zero crossings by
+  construction, but the result stayed geometric - stretched cycles and crushed branches - and three
+  attempts did not bring it back to the organic look. Abandoned, code deleted.
+- **Repair the ForceAtlas2 drawing locally** (`untangle.ts`): for each crossing, each of the four
+  stars is tried alone, or carried with its branch (the side of a bridge link, at most a quarter of
+  the family), translated (16 directions, 0.1 to 4 link lengths) or turned around its anchor; the
+  move removing the most crossings is applied, never one that lands within 0.3 link of another
+  star. Only a move that STRICTLY lowers the count is applied, so the loop ends after at most as
+  many moves as there were crossings. The count of a candidate is exact: under a rigid move only
+  links with one end moved change relation to the other moved links. On production: 15 -> 2, the
+  look kept, the layout ~0.7 s slower (2.6 s for 1760 people).
+
+What remains is logged at `warn` with the fact that names its cause: a **planar** family that
+keeps crossings means the local repair found no further move (the two left in 2026-12 are cycles
+of four drawn as a bow tie, which no single move untwists); a **non-planar** one has no
+crossing-free drawing at all. `tests/untangle.test.ts` pins the count, the repair, determinism and
+the planarity verdicts.
 
 `recalculatePositions()` (in `database.ts`) reads the graph, calls `layoutGraph`,
 writes `database/positions.json`, and records a `PositionsStatus`
