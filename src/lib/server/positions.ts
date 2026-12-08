@@ -173,7 +173,7 @@ function untangleComponent(
   links: [string, string][],
   drawing: Record<string, Point>
 ): Record<string, Point> {
-  const { pos, before, after } = untangle(comp, links, drawing, TARGET_EDGE_LENGTH);
+  const { pos, before, after, capped } = untangle(comp, links, drawing, TARGET_EDGE_LENGTH);
   if (before === 0) {
     return pos;
   }
@@ -181,15 +181,31 @@ function untangleComponent(
     console.debug(
       `[Positions] Untangled a family of ${comp.length} people: ${before} crossings removed`
     );
-  } else if (isPlanar({ nodes: comp, edges: links })) {
-    console.warn(
-      `[Positions] A planar family of ${comp.length} people keeps ${after} of its ${before} crossings: the local repair found no further move`
-    );
-  } else {
-    console.warn(
-      `[Positions] A family of ${comp.length} people is not planar: ${after} of its ${before} crossings kept, zero is out of reach for any drawing`
-    );
+    return pos;
   }
+  const why = capped
+    ? 'the repair reached its move limit'
+    : 'the local repair found no further move';
+  let planar: boolean | null;
+  try {
+    planar = isPlanar({ nodes: comp, edges: links });
+  } catch (e) {
+    // The test recurses once per level of its depth-first search: a family deep enough to
+    // exhaust the stack loses only this verdict, never its layout.
+    if (!(e instanceof RangeError)) {
+      throw e;
+    }
+    planar = null;
+  }
+  const verdict =
+    planar === null
+      ? 'too deep to test for planarity'
+      : planar
+        ? 'planar, so zero was reachable'
+        : 'not planar, so zero is out of reach for any drawing';
+  console.warn(
+    `[Positions] A family of ${comp.length} people keeps ${after} of its ${before} crossings: ${why}; ${verdict}`
+  );
   return pos;
 }
 

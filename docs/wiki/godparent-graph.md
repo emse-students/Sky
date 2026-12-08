@@ -227,11 +227,20 @@ Two ways were tried; the owner chose the second (2026-12-08):
   links with one end moved change relation to the other moved links. On production: 15 -> 2, the
   look kept, the layout ~0.7 s slower (2.6 s for 1760 people).
 
-What remains is logged at `warn` with the fact that names its cause: a **planar** family that
-keeps crossings means the local repair found no further move (the two left in 2026-12 are cycles
-of four drawn as a bow tie, which no single move untwists); a **non-planar** one has no
-crossing-free drawing at all. `tests/untangle.test.ts` pins the count, the repair, determinism and
-the planarity verdicts.
+The repair runs on the event loop after every graph edit, and each move rescans every pair of
+links, so it stops after `MAX_MOVES` (64; production needs about ten): a family drawn with hundreds
+of crossings costs a bounded time, not tens of seconds. The final count is taken again on the
+finished drawing; a disagreement with the moves' own count is logged at `error` (a defect in the
+exact count, never a fact about the family).
+
+What remains is logged at `warn` with the facts that name its cause: whether the repair hit its
+move limit or found no further move, and whether the family is **planar** (zero was reachable: the
+two left in 2026-12 are cycles of four drawn as a bow tie, which no single move untwists) or **not
+planar** (no drawing has zero). The planarity test recurses once per level of its search, so a
+family deep enough to exhaust the stack loses only that verdict ("too deep to test"), never its
+layout. `tests/untangle.test.ts` pins the count, the repair on drawings with cycles, determinism,
+and the planarity verdicts (Petersen and a subdivided K3,3, which the edge count alone cannot
+refuse).
 
 `recalculatePositions()` (in `database.ts`) reads the graph, calls `layoutGraph`,
 writes `database/positions.json`, and records a `PositionsStatus`

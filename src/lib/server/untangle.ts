@@ -124,6 +124,12 @@ const MAX_BRANCH_SHARE = 0.25;
 const SHIFTS = [0.1, 0.25, 0.5, 1, 2, 4];
 /** Rotations tried around the anchor, in sixteenths of a turn, both ways. */
 const TURNS = [1, 2, 3, 4, 5, 6, 7, 8];
+/**
+ * Most moves one call applies. Each move rescans every pair of links, and this runs on the server's
+ * event loop after every graph edit: production needs about ten, so this bounds the worst case
+ * (a family drawn with hundreds of crossings) without touching the ordinary one.
+ */
+const MAX_MOVES = 64;
 /** A moved star must stay this far (in ideal link lengths) from every star that did not move. */
 const MIN_GAP = 0.3;
 
@@ -131,7 +137,10 @@ const MIN_GAP = 0.3;
 export interface Untangled {
   pos: Record<string, Point>;
   before: number;
+  /** Counted again on the final drawing, not carried from the moves. */
   after: number;
+  /** True when the repair stopped on `MAX_MOVES` rather than on a drawing no move improves. */
+  capped: boolean;
 }
 
 /**
@@ -184,8 +193,9 @@ export function untangle(
 
   const before = countCrossings(edges, pos);
   let total = before;
+  let moves = 0;
   // Each applied move lowers `total` by at least one, so this runs at most `before` times.
-  while (total > 0) {
+  while (total > 0 && moves < MAX_MOVES) {
     const edgeGrid = new Grid(k * 2);
     edges.forEach(([a, b], e) => {
       edgeGrid.insert(
@@ -328,6 +338,13 @@ export function untangle(
     }
     Object.assign(pos, chosen.to);
     total -= chosen.gain;
+    moves++;
   }
-  return { pos, before, after: total };
+  const after = countCrossings(edges, pos);
+  if (after !== total) {
+    // The moves' exact count and the final count disagree: a defect in `changeable`, not a fact
+    // about the family. The final count is the one reported.
+    console.error(`[Untangle] Tracked ${total} crossings but the drawing has ${after}`);
+  }
+  return { pos, before, after, capped: total > 0 && moves >= MAX_MOVES };
 }

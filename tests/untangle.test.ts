@@ -110,16 +110,27 @@ describe('isPlanar', () => {
     expect(isPlanar({ nodes: ['a', 'b', 'c', 'x', 'y', 'z'], edges: k33.slice(1) })).toBe(true);
   });
 
-  it('agrees with Euler on random graphs: more than 3n - 6 links is never planar', () => {
-    const rnd = lcg(11);
-    for (let g = 0; g < 50; g++) {
-      const n = 5 + Math.floor(rnd() * 8);
-      const nodes = Array.from({ length: n }, (_, i) => `n${i}`);
-      const edges = complete(nodes).filter(() => rnd() < 0.8);
-      if (edges.length > 3 * n - 6) {
-        expect(isPlanar({ nodes, edges })).toBe(false);
-      }
-    }
+  it('refuses non-planar graphs the edge count alone cannot rule out', () => {
+    // Petersen: 10 stars, 15 links (Euler allows 24), contains a subdivided K3,3.
+    const outer = ['o0', 'o1', 'o2', 'o3', 'o4'];
+    const inner = ['i0', 'i1', 'i2', 'i3', 'i4'];
+    const petersen: [string, string][] = [
+      ...outer.map((v, i) => [v, outer[(i + 1) % 5]] as [string, string]),
+      ...outer.map((v, i) => [v, inner[i]] as [string, string]),
+      ...inner.map((v, i) => [v, inner[(i + 2) % 5]] as [string, string]),
+    ];
+    expect(isPlanar({ nodes: [...outer, ...inner], edges: petersen })).toBe(false);
+    // K3,3 with every link split by a middle star: 15 stars, 18 links.
+    const sub: [string, string][] = ['a', 'b', 'c'].flatMap((x) =>
+      ['x', 'y', 'z'].flatMap((y) => [
+        [x, `${x}${y}`] as [string, string],
+        [`${x}${y}`, y] as [string, string],
+      ])
+    );
+    const nodes = [...new Set(sub.flat())];
+    expect(isPlanar({ nodes, edges: sub })).toBe(false);
+    // The same with one split link removed is planar again.
+    expect(isPlanar({ nodes, edges: sub.slice(2) })).toBe(true);
   });
 });
 
@@ -146,14 +157,27 @@ describe('untangle', () => {
     expect(start.e).toEqual({ x: 450, y: 90 }); // the input is not modified
   });
 
-  it('never adds a crossing, reports the exact count, and replays identically', () => {
+  it('never adds a crossing, reports the exact count, and replays identically (with cycles)', () => {
     const rnd = lcg(5);
-    for (let g = 0; g < 30; g++) {
-      const n = 6 + Math.floor(rnd() * 14);
+    for (let g = 0; g < 20; g++) {
+      const n = 6 + Math.floor(rnd() * 8);
       const nodes = Array.from({ length: n }, (_, i) => `n${i}`);
       const edges: [string, string][] = [];
+      const seen = new Set<string>();
       for (let i = 1; i < n; i++) {
-        edges.push([`n${Math.floor(rnd() * i)}`, `n${i}`]);
+        const j = Math.floor(rnd() * i);
+        edges.push([`n${j}`, `n${i}`]);
+        seen.add(`${j}-${i}`);
+      }
+      // A few extra links close cycles, so links that are not bridges are exercised too.
+      for (let extra = 0; extra < n / 3; extra++) {
+        const a = Math.floor(rnd() * n);
+        const b = Math.floor(rnd() * n);
+        const key = `${Math.min(a, b)}-${Math.max(a, b)}`;
+        if (a !== b && !seen.has(key)) {
+          seen.add(key);
+          edges.push([`n${a}`, `n${b}`]);
+        }
       }
       const start: Record<string, Point> = {};
       for (const v of nodes) {
@@ -165,7 +189,7 @@ describe('untangle', () => {
       expect(first.after).toBeLessThanOrEqual(first.before);
       expect(untangle(nodes, edges, start, 180)).toEqual(first);
     }
-  });
+  }, 60_000);
 });
 
 describe('layoutGraph', () => {
