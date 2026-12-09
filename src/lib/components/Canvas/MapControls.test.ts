@@ -1,6 +1,6 @@
 /**
- * The map controls move the camera TARGET (buttons ease, they are not gestures): + / - compound
- * from the target, and fit leaves focus and shows the whole sky. Buttons are found by their message, never a
+ * The map controls ask the map (its driver) to zoom, and fit leaves focus and shows the whole sky
+ * (before the map is up, the whole sky is the view it will open on). Buttons are found by their message, never a
  * literal: the locale a run resolves is not this file's to assume (CI resolves English).
  */
 
@@ -10,6 +10,7 @@ import { get } from 'svelte/store';
 import MapControls from './MapControls.svelte';
 import { cameraStore } from '#lib/stores/cameraStore.js';
 import { graphStore, selectedPersonId } from '#lib/stores/graphStore.js';
+import { sky3dDriver, type Sky3DDriver } from '#lib/stores/mapActions.js';
 import { FIT_FILL } from '#lib/utils/camera.js';
 import { m } from '#lib/paraglide/messages.js';
 
@@ -52,31 +53,21 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  sky3dDriver.set(null);
   unmount(component);
   host.remove();
   vi.unstubAllGlobals();
 });
 
 describe('MapControls', () => {
-  it('+ doubles the target zoom, and two presses compound from the target', () => {
+  it('+ and - ask the map to zoom in and out by one step', () => {
+    const driver: Sky3DDriver = { frameStar: vi.fn(), showWholeSky: vi.fn(), zoomBy: vi.fn() };
+    sky3dDriver.set(driver);
     render();
     press(m.map_zoom_in());
-    expect(get(cameraStore).targetZoom).toBe(2);
-    press(m.map_zoom_in());
-    expect(get(cameraStore).targetZoom).toBe(4);
-    // The view itself eases toward it: a button is not a gesture.
-    expect(get(cameraStore).zoom).toBe(1);
-  });
-
-  it('- halves the target zoom, and stops at the zoom-out bound of the graph', () => {
-    cameraStore.jumpTo({ x: 0, y: 0, zoom: 4 });
-    render();
     press(m.map_zoom_out());
-    expect(get(cameraStore).targetZoom).toBe(2);
-    // The graph fits at x2 (200 world px on 400 screen px): the floor is half of that.
-    press(m.map_zoom_out());
-    press(m.map_zoom_out());
-    expect(get(cameraStore).targetZoom).toBe(1);
+    expect(driver.zoomBy).toHaveBeenNthCalledWith(1, 2);
+    expect(driver.zoomBy).toHaveBeenNthCalledWith(2, 0.5);
   });
 
   it('fit leaves focus and frames every star', () => {
@@ -85,8 +76,8 @@ describe('MapControls', () => {
     press(m.map_fit());
     expect(get(selectedPersonId)).toBeNull();
     const cam = get(cameraStore);
-    expect(cam.targetX).toBe(0);
-    expect(cam.targetZoom).toBeCloseTo((400 * FIT_FILL) / 200);
+    expect(cam.x).toBe(0);
+    expect(cam.zoom).toBeCloseTo((400 * FIT_FILL) / 200);
   });
 
   it('shows "my star" only when there is one, and runs it', () => {
