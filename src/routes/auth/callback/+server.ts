@@ -14,6 +14,7 @@ import { openSignedInSession } from '#lib/server/session.js';
 import { admits, roleAtSignIn } from '#lib/server/admission.js';
 import { PENDING_COOKIE_NAME } from '#lib/server/link.js';
 import { m } from '#lib/paraglide/messages.js';
+import { RETURN_TO_COOKIE, safeReturnTo } from '#lib/return-to.js';
 
 const STATE_COOKIE_NAME = '__oidc_state';
 const NONCE_COOKIE_NAME = '__oidc_nonce';
@@ -24,7 +25,7 @@ const NONCE_COOKIE_NAME = '__oidc_nonce';
  * and sets the cookie. A non-ICM non-admin is redirected to `/unauthorized`
  * without a session.
  */
-export const GET: RequestHandler = async ({ cookies, url }) => {
+async function signIn({ cookies, url }: Parameters<RequestHandler>[0]): Promise<never> {
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');
 
@@ -104,7 +105,7 @@ export const GET: RequestHandler = async ({ cookies, url }) => {
 
     openSignedInSession(cookies, resolution.personId);
     console.debug(`[CALLBACK] Session opened for ${resolution.personId} (role=${role})`);
-    throw redirect(302, '/');
+    throw redirect(302, safeReturnTo(cookies.get(RETURN_TO_COOKIE)));
   } catch (e) {
     // Redirects (link choice, success, ICM gate) and error() are thrown as
     // SvelteKit objects: rethrow them as-is.
@@ -113,5 +114,22 @@ export const GET: RequestHandler = async ({ cookies, url }) => {
     }
     console.error('[CALLBACK] Error during authentication:', e);
     throw error(500, m.api_auth_failed());
+  }
+}
+
+/**
+ * The destination cookie lives for ONE sign-in: it is deleted on every way out of the callback
+ * (success, refusal, error) except the hand-over to `/auth/link`, which still needs it and deletes
+ * it itself. One place, so no branch can forget.
+ */
+export const GET: RequestHandler = async (event) => {
+  try {
+    return await signIn(event);
+  } catch (e) {
+    const toLink = isRedirect(e) && e.location === '/auth/link';
+    if (!toLink) {
+      event.cookies.delete(RETURN_TO_COOKIE, { path: '/' });
+    }
+    throw e;
   }
 };

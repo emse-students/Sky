@@ -283,6 +283,8 @@
   "handoff_switch": "Tu es connecté en tant que {current}. Continuer en tant que {next} ?",
   "handoff_continue": "Continuer",
   "handoff_cancel": "Annuler",
+  "step_up_notice": "Tu es arrivé depuis Canari : pour modifier, confirme d'abord ton identité avec MiConnect. Tu reviendras ici juste après.",
+  "step_up_button": "Confirmer avec MiConnect pour modifier",
   "sky3d_unsupported": "Ton appareil ne permet pas l'affichage en 3D (WebGL indisponible).",
   "sky3d_canvas_label": "Le ciel des parrainages en trois dimensions",
   "map_view_3d": "Voir en 3D",

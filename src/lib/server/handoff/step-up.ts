@@ -15,7 +15,8 @@
  * to guard it; `tests/step-up.test.ts` enumerates every state-changing route and fails on an
  * exemption that names no route.
  */
-import { STEP_UP_CODE, STEP_UP_HEADER, STEP_UP_LOGIN_PATH } from '#lib/step-up.js';
+import { STEP_UP_CODE, STEP_UP_HEADER, stepUpLoginUrl } from '#lib/step-up.js';
+import { currentPath } from '#lib/return-to.js';
 
 /** The methods that change state. GET, HEAD and OPTIONS never do here. */
 const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -40,6 +41,27 @@ export function stepUpRequired(method: string, pathname: string, viaHandoff: boo
 }
 
 /**
+ * The page a refused write came from: the Referer when it is on this origin (a form action posts to
+ * `page?/action`, a fetch to an API route, neither of which is somewhere to return to), else null.
+ * Unsafe values are refused later by `safeReturnTo`, at the one place that follows them.
+ */
+export function refusedFrom(request: Request): string | null {
+  const referer = request.headers.get('referer');
+  if (!referer) return null;
+  try {
+    const from = new URL(referer);
+    if (from.origin !== new URL(request.url).origin) {
+      console.warn('[STEP-UP] cross-origin referer ignored for the return path');
+      return null;
+    }
+    return currentPath(from);
+  } catch (e) {
+    console.warn('[STEP-UP] unparsable referer ignored for the return path', e);
+    return null;
+  }
+}
+
+/**
  * The refusal, in the shape the caller can act on: a form action submitted by `use:enhance`
  * (`x-sveltekit-action`) gets an ActionResult REDIRECT, which SvelteKit follows; a form posted
  * without JavaScript (a document request) a 303 to the sign-in; a `fetch` a `403` the client's fetch
@@ -48,16 +70,17 @@ export function stepUpRequired(method: string, pathname: string, viaHandoff: boo
  */
 export function stepUpResponse(request: Request): Response {
   const headers = { [STEP_UP_HEADER]: '1', 'cache-control': 'no-store' };
+  const login = stepUpLoginUrl(refusedFrom(request));
   if (request.headers.get('x-sveltekit-action') === 'true') {
-    return new Response(
-      JSON.stringify({ type: 'redirect', status: 303, location: STEP_UP_LOGIN_PATH }),
-      { status: 200, headers: { ...headers, 'content-type': 'application/json' } }
-    );
+    return new Response(JSON.stringify({ type: 'redirect', status: 303, location: login }), {
+      status: 200,
+      headers: { ...headers, 'content-type': 'application/json' },
+    });
   }
   if ((request.headers.get('accept') ?? '').includes('text/html')) {
     return new Response(null, {
       status: 303,
-      headers: { ...headers, location: STEP_UP_LOGIN_PATH },
+      headers: { ...headers, location: login },
     });
   }
   return new Response(JSON.stringify({ code: STEP_UP_CODE }), {

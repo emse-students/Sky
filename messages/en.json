@@ -283,6 +283,8 @@
   "handoff_switch": "You are signed in as {current}. Continue as {next}?",
   "handoff_continue": "Continue",
   "handoff_cancel": "Cancel",
+  "step_up_notice": "You came from Canari: to make changes, first confirm who you are with MiConnect. You will come straight back here.",
+  "step_up_button": "Confirm with MiConnect to edit",
   "sky3d_unsupported": "Your device cannot show 3D (WebGL is unavailable).",
   "sky3d_canvas_label": "The godparent sky in three dimensions",
   "map_view_3d": "View in 3D",

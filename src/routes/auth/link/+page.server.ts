@@ -1,6 +1,7 @@
 import { redirect, fail } from '@sveltejs/kit';
 import type { PageServerLoad, Actions } from './$types';
 import { PENDING_COOKIE_NAME } from '#lib/server/link.js';
+import { RETURN_TO_COOKIE, safeReturnTo } from '#lib/return-to.js';
 import {
   getPendingLink,
   deletePendingLink,
@@ -74,6 +75,8 @@ export const actions: Actions = {
         console.error('[LINK] Position recompute failed:', err)
       );
     }
-    throw redirect(302, '/');
+    const returnTo = safeReturnTo(cookies.get(RETURN_TO_COOKIE));
+    cookies.delete(RETURN_TO_COOKIE, { path: '/' });
+    throw redirect(302, returnTo);
   },
 };
