@@ -32,10 +32,10 @@
     gap: 0.5rem 0.75rem;
     padding: 0.625rem 0.75rem;
     margin: 0.5rem 0;
-    border: 1px solid #f59e0b;
-    border-radius: 0.5rem;
-    background: rgba(245, 158, 11, 0.12);
-    color: #fde68a;
+    border: 1px solid var(--color-warning);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--color-warning) 12%, transparent);
+    color: var(--color-warning-text);
     font-size: 0.875rem;
   }
   .step-up-notice p {
@@ -44,13 +44,13 @@
   }
   .step-up-button {
     padding: 0.375rem 0.75rem;
-    border-radius: 0.375rem;
-    background: #f59e0b;
-    color: #1c1917;
+    border-radius: var(--radius-md);
+    background: var(--color-warning);
+    color: var(--color-on-warning);
     font-weight: 600;
     text-decoration: none;
   }
   .step-up-button:hover {
-    background: #fbbf24;
+    background: var(--color-warning-light);
   }
 </style>

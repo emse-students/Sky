@@ -26,7 +26,10 @@ const OPEN_REDIRECTS = [
   'tree',
   '/tree\nSet-Cookie: x=1',
   '/tree\u0000',
+  '/auth',
+  '/auth?x=1',
   '/auth/login',
+  '/\t/evil',
   '/auth/handoff',
   '',
 ];
@@ -46,6 +49,18 @@ describe('safeReturnTo', () => {
 
   it('accepts the root', () => {
     expect(isSafeLocalPath('/')).toBe(true);
+  });
+
+  it('keeps encoded and odd variants that stay on this origin as inert paths', () => {
+    // Percent-encoding is NOT decoded by a redirect Location, so these stay on this origin.
+    expect(safeReturnTo('/..//evil')).toBe('/..//evil');
+    expect(safeReturnTo('/%2F%2Fevil')).toBe('/%2F%2Fevil');
+  });
+
+  it('refuses a fullwidth slash lookalike as a first character', () => {
+    // U+FF0F FULLWIDTH SOLIDUS is not a slash to the validator, so it cannot open a path.
+    expect(safeReturnTo('／evil.example')).toBe('/');
+    expect(safeReturnTo('/／evil.example')).toBe('/／evil.example');
   });
 });
 

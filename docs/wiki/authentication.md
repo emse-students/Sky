@@ -189,6 +189,14 @@ the path comes from: the client `fetch` wrapper sends `location` (path and
 query); the 303 and the redirect ActionResult use the same-origin `Referer`
 (a form posts to `page?/action`, which is not a page to return to).
 
+**The origin it is compared with.** `refusedFrom` accepts a Referer only when its
+origin equals `new URL(request.url).origin`. That IS the public origin here: Sky
+sets no `ORIGIN`, `PROTOCOL_HEADER` or `HOST_HEADER` (`docker-compose.prod.yml`),
+adapter-bun derives the origin from the `Host` header (https assumed), and the
+proxy must forward `Host` unchanged - the same assumption the CSRF check and the
+OIDC `redirect_uri` already depend on. If a proxy ever rewrote `Host`, those
+break first; this comparison needs no separate setting.
+
 **The warning comes before the form is filled.** `StepUpNotice.svelte` reads
 `page.data.user.viaHandoff` (set in `+layout.server.ts`) and renders a notice
 with a button, "Confirmer avec MiConnect pour modifier", that starts the step-up
