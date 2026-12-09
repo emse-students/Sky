@@ -103,15 +103,6 @@ export interface Position {
   y: number;
 }
 
-export interface CameraState {
-  x: number;
-  y: number;
-  zoom: number;
-  targetX: number;
-  targetY: number;
-  targetZoom: number;
-}
-
 export interface GraphDataFile {
   people: Record<string, Person>;
   relationships: JsonRelation[];

@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   easeInOut,
   placeLabels,
+  ViewSwitch,
   middlePromo,
   starPositions3D,
   topDownCamera,
@@ -106,5 +107,43 @@ describe('placeLabels', () => {
   it('keeps at most `maxNear` names of nearby stars', () => {
     const many = Array.from({ length: 10 }, (_, i) => at(i, i * 200, 0, 'near', 'X'));
     expect(placeLabels(many, 3)).toHaveLength(3);
+  });
+});
+
+describe('ViewSwitch', () => {
+  it('runs one motion per change, and nothing when the view is already shown', () => {
+    const s = new ViewSwitch('2d');
+    expect(s.want('2d')).toBeNull();
+    expect(s.want('3d')).toBe('rise');
+    expect(s.busy).toBe(true);
+    expect(s.view).toBe('2d');
+    expect(s.arrived()).toBeNull();
+    expect(s.view).toBe('3d');
+    expect(s.busy).toBe(false);
+    expect(s.want('2d')).toBe('settle');
+    expect(s.arrived()).toBeNull();
+    expect(s.view).toBe('2d');
+  });
+
+  it('a double tap during a motion ends on the view last asked for', () => {
+    // Found by review (2026-12-09): asked again mid-flight, the map ended on the other view than
+    // the button showed, or flat controls on a half-lifted sky.
+    const s = new ViewSwitch('2d');
+    expect(s.want('3d')).toBe('rise');
+    expect(s.want('2d')).toBeNull(); // waits for the rise
+    expect(s.arrived()).toBe('settle'); // then comes back
+    expect(s.arrived()).toBeNull();
+    expect(s.view).toBe('2d');
+
+    expect(s.want('3d')).toBe('rise');
+    expect(s.want('2d')).toBeNull();
+    expect(s.want('3d')).toBeNull(); // back to the running motion's own end
+    expect(s.arrived()).toBeNull();
+    expect(s.view).toBe('3d');
+  });
+
+  it('opens in the view asked: a map mounted in 3D rises from flat', () => {
+    const s = new ViewSwitch('2d');
+    expect(s.want('3d')).toBe('rise');
   });
 });

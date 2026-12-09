@@ -2365,7 +2365,7 @@ export function createPlaceholderAndLink(
 }
 
 // ============================================
-// GRAPH DATA EXPORT (for GraphCanvas)
+// GRAPH DATA EXPORT (for the star map)
 // ============================================
 
 export function exportGraphData(): GraphDataFile {

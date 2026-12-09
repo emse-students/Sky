@@ -10,14 +10,13 @@ import {
   type Sky3DDriver,
 } from './mapActions';
 import { cameraStore } from './cameraStore';
-import { graphStore, selectedPersonId } from './graphStore';
+import { selectedPersonId } from './graphStore';
 
 function fakeDriver(): Sky3DDriver {
   return {
     frameStar: vi.fn((id: string) => id !== 'missing'),
     showWholeSky: vi.fn(),
     zoomBy: vi.fn(),
-    land: vi.fn(() => Promise.resolve()),
   };
 }
 
@@ -28,53 +27,36 @@ afterEach(() => {
   cameraStore.reset();
 });
 
-describe('map actions reach the view on screen', () => {
-  it('go to the 3D driver while it is registered, and leave the 2D camera alone', () => {
+describe('map actions reach the map', () => {
+  it('go to its driver while it is up, and leave the stored view alone', () => {
     const driver = fakeDriver();
     sky3dDriver.set(driver);
     const before = get(cameraStore);
-    expect(frameStar('anyone')).toBe(true);
+    expect(frameStar('anyone', true)).toBe(true);
     zoomBy(2);
     showWholeSky();
-    expect(driver.frameStar).toHaveBeenCalledWith('anyone');
-    // A star absent from the 3D sky is reported, as the 2D map reports one with no position.
+    // No position for 'anyone' in an empty graph: the map is told, with no flat view to go to.
+    expect(driver.frameStar).toHaveBeenCalledWith('anyone', null, true);
+    // A star absent from the sky is reported.
     expect(frameStar('missing')).toBe(false);
     expect(driver.zoomBy).toHaveBeenCalledWith(2);
     expect(driver.showWholeSky).toHaveBeenCalled();
     expect(get(cameraStore)).toEqual(before);
   });
 
-  it('move the 2D camera when no 3D view is mounted', () => {
-    const before = get(cameraStore).targetZoom;
+  it('before the map is up, leave a zoom alone and report a star with no position', () => {
+    const before = get(cameraStore);
     zoomBy(2);
-    expect(get(cameraStore).targetZoom).not.toBe(before);
+    expect(frameStar('nobody-positioned')).toBe(false);
+    expect(get(cameraStore)).toEqual(before);
   });
 });
 
 describe('toggleMapView', () => {
-  it('opens the 3D view, then lands back on the view the 2D map showed', async () => {
-    cameraStore.jumpTo({ x: 100, y: 200, zoom: 0.5 });
-    await toggleMapView();
+  it('flips between the flat map and the 3D sky; the map does the motion', () => {
+    toggleMapView();
     expect(get(mapView)).toBe('3d');
-    const driver = fakeDriver();
-    sky3dDriver.set(driver);
-    await toggleMapView();
-    expect(driver.land).toHaveBeenCalledWith({ x: 100, y: 200, zoom: 0.5 });
-    expect(get(mapView)).toBe('2d');
-    expect(get(cameraStore)).toMatchObject({ x: 100, y: 200, zoom: 0.5 });
-  });
-
-  it('lands on the selected star when one is selected', async () => {
-    graphStore.subscribe(() => {})();
-    const driver = fakeDriver();
-    mapView.set('3d');
-    sky3dDriver.set(driver);
-    selectedPersonId.set('nobody-positioned');
-    await toggleMapView();
-    // No position for that star: the previous view is kept rather than a made-up one.
-    expect(driver.land).toHaveBeenCalledWith(
-      expect.objectContaining({ x: expect.any(Number), zoom: expect.any(Number) })
-    );
+    toggleMapView();
     expect(get(mapView)).toBe('2d');
   });
 });

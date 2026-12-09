@@ -16,7 +16,6 @@
     selectStar,
   } from '#lib/stores/graphStore.js';
   import StarfieldCanvas from '#lib/components/Canvas/StarfieldCanvas.svelte';
-  import GraphCanvas from '#lib/components/Canvas/GraphCanvas.svelte';
   import Sky3DCanvas from '#lib/components/Canvas/Sky3DCanvas.svelte';
   import MapControls from '#lib/components/Canvas/MapControls.svelte';
   import ProfileSheet from '#lib/components/ProfileSheet.svelte';
@@ -324,6 +323,11 @@
   // `syncProfile` never saw it - the star was in focus and no sheet ever opened (Mi 9T, 2026-09-25;
   // pinned in `page.test.ts`).
   let landed = false;
+  // The map's data, once signed in (the map component draws whatever the store holds).
+  onMount(() => {
+    if (isAuthenticated) void graphStore.load();
+  });
+
   onMount(() =>
     graphStore.subscribe((graph) => {
       if (landed || graph.people.length === 0) return;
@@ -368,11 +372,13 @@
 <StarfieldCanvas />
 
 {#if isAuthenticated}
-  {#if $mapView === '3d'}
-    <Sky3DCanvas />
-  {:else}
-    <GraphCanvas />
-  {/if}
+  <!-- One map, flat or lifted (owner, 2026-12-09). Remounted on a reload of the graph: its scene is
+       built from the graph once; it starts again from the view it mirrored into cameraStore. -->
+  {#key $graphStore}
+    {#if $graphStore.people.length > 0}
+      <Sky3DCanvas />
+    {/if}
+  {/key}
   <p class="sr-only" aria-live="polite">{mapSummary}</p>
   {#if showMapChrome && chromeVisible}
     <MapControls

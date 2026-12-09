@@ -1,27 +1,31 @@
 <script lang="ts">
   /**
-   * The 3D sky: the map's own stars lifted into space (x, y from the 2D layout, depth from the
-   * promotion, see `sky3d.ts`), shown in place of the 2D canvas when the map's 2D/3D button is
-   * pressed (owner, 2026-12-08). Everything around it is the map's: the search, the person sheet,
-   * the focus chip, the buttons and the selection are the same stores, and the camera moves they
-   * ask for (`mapActions`) reach this view through the driver it registers.
+   * The star map, in both of its views (owner, 2026-12-09: the flat view of the 3D sky became the
+   * map itself). Flat, it is the sky seen from straight above with no depth: the map students know,
+   * drawn by the 3D renderer. The map's 2D/3D button lifts it into space (x, y from the layout, depth
+   * from the promotion, see `sky3d.ts`) and flattens it back. Everything around it is the map's:
+   * the search, the person sheet, the focus chip, the buttons and the selection are the same
+   * stores, and the camera moves they ask for (`mapActions`) reach this view through the driver it
+   * registers.
    *
-   * - The switch is ONE motion: the camera starts exactly where the 2D map was (`topDownCamera`)
-   *   and the sky lifts while it tilts; leaving, the sky flattens onto the 2D view the map lands
-   *   on. Stars at depth 0 never move on screen at either end.
-   * - Selection mirrors the 2D map: a click on a star selects it and the camera flies to its
-   *   neighbourhood, which stays bright while the rest dims; a click on empty sky deselects (a tap
-   *   toggles the controls, as on the map). Colours are the 2D legend's.
-   * - Names: the selected star, its neighbourhood and the stars nearest the camera, placed so no
-   *   two overlap; the hovered star's on top.
-   * - Controls follow SolidWorks (owner, 2026-12-08): middle drag turns, Ctrl + middle pans,
+   * - The switch is ONE motion, in this one component: the sky lifts while the camera tilts, and
+   *   flattens while it comes back over the selected star's neighbourhood (or what it looked at).
+   * - Flat, the gestures are a map's: drag (or right drag) pans, the wheel and a pinch zoom, the
+   *   arrows pan; nothing turns.
+   * - A click on a star selects it and the camera flies to its neighbourhood, which stays bright
+   *   while the rest dims (owner, 2026-12-09: better than the old map, which hid the rest); a click
+   *   on empty sky deselects, a tap toggles the controls. Colours are the map legend's.
+   * - Names: the selected star, its neighbourhood and, once zoomed in enough, the stars nearest the
+   *   camera (the centre of the screen, flat), placed so no two overlap; the hovered star's on top.
+   * - In 3D, controls follow SolidWorks (owner, 2026-12-08): middle drag turns, Ctrl + middle pans,
    *   Shift + middle zooms, the wheel zooms to the cursor, a middle click on a star makes it the
    *   centre of rotation, a middle double click or F shows the whole sky; arrows turn by 15 degrees
    *   (Shift: 90), Ctrl + arrows pan, Z / Shift + Z zoom out / in. A left drag turns too and a
    *   right drag pans (a touchpad has no middle button). Touch: one finger turns, two zoom and pan.
-   * - Rendering is on demand, like the 2D map: frames only while something moves.
+   * - Rendering is on demand: frames only while something moves.
    *
-   * three.js is imported here only, when the 3D view first opens.
+   * three.js is imported here only. The view's flat equivalent is mirrored into `cameraStore`, which
+   * the starfield's parallax reads and the next mount starts from.
    */
   import { onMount } from 'svelte';
   import { get } from 'svelte/store';
@@ -35,7 +39,14 @@
   } from '#lib/stores/graphStore.js';
   import { cameraStore } from '#lib/stores/cameraStore.js';
   import { chromeHidden } from '#lib/stores/mapChrome.js';
-  import { autoRotate, sky3dDriver, type Sky3DDriver } from '#lib/stores/mapActions.js';
+  import {
+    autoRotate,
+    mapView,
+    sky3dDriver,
+    starView,
+    wholeSkyView,
+    type Sky3DDriver,
+  } from '#lib/stores/mapActions.js';
   import {
     FOV_DEGREES,
     easeInOut,
@@ -43,7 +54,10 @@
     placeLabels as keepReadable,
     starPositions3D,
     topDownCamera,
+    viewFromTopDown,
+    ViewSwitch,
     type LabelCandidate,
+    type SkyMotion,
     type LabelKind,
     type Vec3,
   } from '#lib/utils/sky3d.js';
@@ -68,6 +82,21 @@
   /** At most this many names of the selection's neighbourhood, and of the nearest stars. */
   const MAX_FAMILY_LABELS = 40;
   const MAX_NEAR_LABELS = 15;
+  /**
+   * On-screen length, in px, a link (180 units) must reach before the stars nearest the centre are
+   * named: zoomed out, a dozen names over a whole sky would only cover it.
+   */
+  const NEAR_LABELS_FROM_LINK_PX = 36;
+  /**
+   * Size of a star's glow, in world units, so stars grow as one zooms in, as in space; flat, never
+   * below a few screen pixels, or a zoomed-out sky is dust. A floor, not a constant: at the whole
+   * sky's zoom stars are a few pixels apart, and a constant 24 px glow merged them into one haze
+   * (measured 2026-12-09).
+   */
+  const STAR_WORLD = 160;
+  const STAR_MIN_PX = 8;
+  const HALO_WORLD = 260;
+  const HALO_MIN_PX = 20;
   /** How dim a star or link outside the selection's neighbourhood is, against its own colour. */
   const DIM = 0.16;
   /** Colours of the 2D legend (`MapControls`): selected star, official link, adoption. */
@@ -115,6 +144,11 @@
         unsupported = true;
         return;
       }
+      // Released even if the setup below throws; replaced by the full cleanup once it completes.
+      cleanup = () => {
+        renderer.dispose();
+        renderer.forceContextLoss();
+      };
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       renderer.setSize(host.clientWidth, host.clientHeight, false);
       renderer.setClearColor(0x000000, 0);
@@ -146,7 +180,7 @@
       starGeometry.setAttribute('color', new THREE.BufferAttribute(starRGB, 3));
       const texture = glowTexture(THREE);
       const starMaterial = new THREE.PointsMaterial({
-        size: 160,
+        size: STAR_WORLD,
         map: texture,
         vertexColors: true,
         transparent: true,
@@ -161,7 +195,7 @@
       const haloGeometry = new THREE.BufferGeometry();
       haloGeometry.setAttribute('position', new THREE.BufferAttribute(haloXYZ, 3));
       const haloMaterial = new THREE.PointsMaterial({
-        size: 260,
+        size: HALO_WORLD,
         map: texture,
         color: SELECTED,
         transparent: true,
@@ -304,12 +338,22 @@
       controls.dampingFactor = 0.08;
       controls.zoomToCursor = true;
       controls.minDistance = 150;
-      controls.mouseButtons = {
-        LEFT: THREE.MOUSE.ROTATE,
-        MIDDLE: THREE.MOUSE.ROTATE,
-        RIGHT: THREE.MOUSE.PAN,
-      };
+      controls.screenSpacePanning = true;
       controls.autoRotateSpeed = 0.6;
+      // Zooming out stops a little past the whole sky: farther, there is only empty space to see.
+      controls.maxDistance =
+        3 * Math.max(400, (Math.hypot(maxX - minX, maxY - minY) * 0.625) / tanHalf);
+      /** Flat: a map's gestures, nothing turns. Lifted: the SolidWorks mapping (see the header). */
+      let flat = true;
+      const applyControls = (): void => {
+        controls.enableRotate = !flat;
+        controls.mouseButtons = flat
+          ? { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN }
+          : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN };
+        controls.touches = flat
+          ? { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN }
+          : { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
+      };
 
       interface Pose {
         target: Vec3;
@@ -358,19 +402,17 @@
         liftTo: number;
         start: number;
         ms: number;
-        done: () => void;
+        /** Settles the tween's promise: true when it reached its end, false when cut short. */
+        done: (arrived: boolean) => void;
       }
       let tween: Tween | null = null;
       /** The star the camera is flying to frame, so a second ask for it does not restart the flight. */
       let framing: number | null = null;
-      /**
-       * The landing back onto the 2D map, while it runs: nothing else may move the camera, or the map
-       * would take over from a camera still in flight and jump.
-       */
-      let landing: Promise<void> | null = null;
-      const fly = (to: Partial<Pose>, ms: number, liftTo = lift): Promise<void> =>
+      /** The switch between the views (`ViewSwitch`): while a motion runs, nothing else moves. */
+      const views = new ViewSwitch('2d');
+      const fly = (to: Partial<Pose>, ms: number, liftTo = lift): Promise<boolean> =>
         new Promise((resolve) => {
-          tween?.done();
+          tween?.done(false);
           framing = null;
           const from = pose();
           const full: Pose = { ...from, ...to };
@@ -411,12 +453,23 @@
           const done = tween.done;
           tween = null;
           framing = null;
-          done();
+          done(true);
         }
       };
 
       /** Distance at which a sphere of `radius` fills the view's height with a margin. */
       const distanceToShow = (radius: number): number => Math.max(400, (radius * 1.25) / tanHalf);
+
+      /** The pose showing exactly the flat map's `view` from straight above. */
+      const flatPose = (view: View): Pose => {
+        const top = topDownCamera(view, vp());
+        return { target: top.target, distance: top.eye.z, polar: TOP_POLAR, azimuth: SOUTH };
+      };
+      /** What the camera shows, as the flat map's view: the point it looks at, at its distance. */
+      const currentView = (): View => {
+        const p = pose();
+        return viewFromTopDown({ ...p.target, z: 0 }, p.distance, vp());
+      };
 
       const wholeSkyPose = (): Partial<Pose> => {
         const radius = Math.max(1, Math.hypot(maxX - minX, maxY - minY) / 2);
@@ -444,8 +497,26 @@
         return radius;
       };
 
-      const frameIndex = (i: number): void => {
-        if (landing || framing === i) return;
+      /**
+       * Frame star `i`'s neighbourhood. Flat, the camera goes over `view` (the map's own framing,
+       * which leaves room for the sheet and the top bar); lifted, it flies to the neighbourhood in
+       * space. `instant` puts it there on this frame (the landing on one's own star).
+       */
+      const frameIndex = (i: number, view: View | null = null, instant = false): void => {
+        if (views.busy || framing === i) return;
+        if (flat) {
+          if (!view) return;
+          if (instant) {
+            tween?.done(false);
+            tween = null;
+            setPose(flatPose(view));
+            request();
+            return;
+          }
+          void fly(flatPose(view), 900, 0);
+          framing = i;
+          return;
+        }
         const centre = starAt(i);
         const radius = familyRadius(i, lift);
         const now = pose();
@@ -493,10 +564,13 @@
             .slice(0, MAX_FAMILY_LABELS)
             .forEach((i) => wanted.push({ i, kind: 'family' }));
         }
-        // The nearest stars in view (among the bright ones when something is selected).
+        // The nearest stars in view (among the bright ones when something is selected), once a link
+        // is long enough on screen for names to fit.
         const reach = pose().distance * 1.1;
+        const pxPerUnit = vp().height / (2 * pose().distance * tanHalf);
+        const zoomedIn = pxPerUnit * 180 >= NEAR_LABELS_FROM_LINK_PX;
         const near: { i: number; d: number }[] = [];
-        for (let i = 0; i < n; i++) {
+        for (let i = 0; zoomedIn && i < n; i++) {
           if (selectedIndex !== null && !family.has(i)) continue;
           const d = dist(i);
           if (d < reach) near.push({ i, d });
@@ -518,8 +592,15 @@
         frame = 0;
         stepTween(now);
         const damping = tween ? false : controls.update();
+        // A point's screen size is size * (height / 2) / depth (three.js's PointsMaterial), so at
+        // the depth looked at one pixel is 2 * distance / height units. The floor fades as the sky lifts.
+        const unitsPerPx = (2 * pose().distance) / vp().height;
+        const floor = (world: number, px: number) => Math.max(world, px * unitsPerPx * (1 - lift));
+        starMaterial.size = floor(STAR_WORLD, STAR_MIN_PX);
+        haloMaterial.size = floor(HALO_WORLD, HALO_MIN_PX);
         renderer.render(scene, camera);
         placeLabels();
+        cameraStore.jumpTo(currentView());
         if (tween || damping || controls.autoRotate) request();
       }
       controls.addEventListener('change', request);
@@ -548,33 +629,46 @@
 
       // ---- Mouse and touch: the SolidWorks mapping on top of OrbitControls ----------------------
       let down: { x: number; y: number; button: number; type: string } | null = null;
+      /** Pointers on the canvas now; a gesture that ever had two is a pinch, never a tap. */
+      let pointers = 0;
+      let multi = false;
       let lastMiddleClick = 0;
       const onDownCapture = (e: PointerEvent): void => {
         // Runs before OrbitControls reads the button: the modifier picks what a middle drag does.
-        if (e.button === 1) {
+        if (e.button === 1 && !flat) {
           controls.mouseButtons.MIDDLE = e.ctrlKey
             ? THREE.MOUSE.PAN
             : e.shiftKey
               ? THREE.MOUSE.DOLLY
               : THREE.MOUSE.ROTATE;
         }
-        down = { x: e.clientX, y: e.clientY, button: e.button, type: e.pointerType };
+        // A primary pointer starts a new gesture: a count left over by an up the canvas never saw
+        // (released outside it) cannot turn every later tap into a pinch.
+        pointers = e.isPrimary ? 1 : pointers + 1;
+        multi = pointers > 1;
+        down = multi ? null : { x: e.clientX, y: e.clientY, button: e.button, type: e.pointerType };
       };
       const onUp = (e: PointerEvent): void => {
         const start = down;
         down = null;
-        if (landing || !start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+        pointers = Math.max(0, pointers - 1);
+        if (multi) {
+          if (pointers === 0) multi = false;
+          return;
+        }
+        if (views.busy || !start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5)
+          return;
         const hit = pick(e.clientX, e.clientY);
         if (start.button === 1) {
           const now = performance.now();
           if (now - lastMiddleClick < 350) {
             lastMiddleClick = 0;
-            void fly(wholeSkyPose(), 800);
+            showWholeSky();
             return;
           }
           lastMiddleClick = now;
           // SolidWorks: a middle click on an entity makes it the centre of rotation.
-          if (hit !== null) void fly({ target: starAt(hit) }, 400);
+          if (hit !== null && !flat) void fly({ target: starAt(hit) }, 400);
           return;
         }
         if (start.button !== 0) return;
@@ -602,6 +696,8 @@
       const onContextMenu = (e: MouseEvent): void => e.preventDefault();
       const onCancel = (): void => {
         down = null;
+        pointers = Math.max(0, pointers - 1);
+        if (pointers === 0) multi = false;
       };
       canvas.addEventListener('pointerdown', onDownCapture, { capture: true });
       canvas.addEventListener('pointerup', onUp);
@@ -614,7 +710,7 @@
       const onKey = (e: KeyboardEvent): void => {
         // Ctrl is only the pan modifier of the arrows: Ctrl + F and Ctrl + Z stay the browser's.
         // Keys pressed in the person sheet scroll it, they do not turn the sky.
-        if (typing(e) || e.metaKey || e.altKey || landing) return;
+        if (typing(e) || e.metaKey || e.altKey || views.busy) return;
         if (e.ctrlKey && !e.key.startsWith('Arrow')) return;
         if ((e.target as Element | null)?.closest?.('[role="dialog"]')) return;
         const p = pose();
@@ -628,20 +724,22 @@
           z: p.target.z + v.z * k,
         });
         let to: Partial<Pose>;
+        // Flat, the arrows pan the map: there is nothing to turn.
+        const pan = e.ctrlKey || flat;
         switch (e.key) {
           case 'ArrowLeft':
-            to = e.ctrlKey ? { target: moved(right, -panStep) } : { azimuth: p.azimuth - step };
+            to = pan ? { target: moved(right, -panStep) } : { azimuth: p.azimuth - step };
             break;
           case 'ArrowRight':
-            to = e.ctrlKey ? { target: moved(right, panStep) } : { azimuth: p.azimuth + step };
+            to = pan ? { target: moved(right, panStep) } : { azimuth: p.azimuth + step };
             break;
           case 'ArrowUp':
-            to = e.ctrlKey
+            to = pan
               ? { target: moved(up, panStep) }
               : { polar: Math.max(TOP_POLAR, p.polar - step) };
             break;
           case 'ArrowDown':
-            to = e.ctrlKey
+            to = pan
               ? { target: moved(up, -panStep) }
               : { polar: Math.min(Math.PI - TOP_POLAR, p.polar + step) };
             break;
@@ -651,8 +749,9 @@
             break;
           case 'f':
           case 'F':
-            to = wholeSkyPose();
-            break;
+            e.preventDefault();
+            showWholeSky();
+            return;
           default:
             return;
         }
@@ -670,30 +769,74 @@
       };
       window.addEventListener('resize', onResize);
 
-      // ---- Start: exactly the 2D map's view, then the sky lifts while the camera tilts ----------
+      // ---- The switch between the views, one motion each way ----------------------------------
+      /** The whole sky: flat, the map's own fit (clear of the top bar); lifted, from an angle. */
+      function showWholeSky(view: View | null = wholeSkyView()): void {
+        if (views.busy) return;
+        if (flat) {
+          if (view) void fly(flatPose(view), 800, 0);
+        } else {
+          void fly(wholeSkyPose(), 800);
+        }
+      }
+      /** Start the motion `ViewSwitch` asks for, if any. */
+      const run = (motion: SkyMotion | null): void => {
+        if (motion === 'rise') rise();
+        else if (motion === 'settle') settle();
+      };
+      /** A motion reached its end: the new view's controls, then whatever was asked meanwhile. */
+      const arrived = (reached: boolean): void => {
+        // Cut short only at unmount: the component is going, there is nothing to hand over.
+        if (!reached) return;
+        const next = views.arrived();
+        flat = views.view === '2d';
+        applyControls();
+        controls.enabled = true;
+        run(next);
+      };
+      /** Lift the sky around the selected star's depth while the camera tilts. */
+      function rise(): void {
+        controls.enabled = false;
+        reference = selectedIndex !== null ? stars[selectedIndex].z : 0;
+        applyLift();
+        // Lifted, a neighbourhood spreads in depth too: step back enough to keep it all in view.
+        const now = pose().distance;
+        const distance =
+          selectedIndex !== null
+            ? Math.max(now, distanceToShow(familyRadius(selectedIndex, 1)))
+            : now;
+        void fly({ polar: LIFTED_POLAR, distance }, 1100, 1).then(arrived);
+      }
+      /**
+       * Flatten the sky back onto the map (owner, 2026-12-08): over the selected star's
+       * neighbourhood, else over what the camera looked at.
+       */
+      function settle(): void {
+        autoRotate.set(false);
+        controls.enabled = false;
+        const id = get(selectedPersonId);
+        const view = (id !== null && starView(id)) || currentView();
+        void fly(flatPose(view), 900, 0).then(arrived);
+      }
+
+      // ---- Start: the map's last view, flat; lifted at once when the 3D view is the one asked ---
       const cam = get(cameraStore);
-      const start2D: View = { x: cam.targetX, y: cam.targetY, zoom: cam.targetZoom };
-      const top = topDownCamera(start2D, vp());
-      setPose({ target: top.target, distance: top.eye.z, polar: TOP_POLAR, azimuth: SOUTH });
+      setPose(flatPose({ x: cam.x, y: cam.y, zoom: cam.zoom }));
       highlight();
-      reference = selectedIndex !== null ? stars[selectedIndex].z : 0;
       applyLift();
-      // Lifted, a neighbourhood spreads in depth too: step back enough to keep it all in view.
-      const liftedDistance =
-        selectedIndex !== null
-          ? Math.max(top.eye.z, distanceToShow(familyRadius(selectedIndex, 1)))
-          : top.eye.z;
-      void fly({ polar: LIFTED_POLAR, distance: liftedDistance }, 1100, 1);
+      applyControls();
+      run(views.want(get(mapView)));
+      request();
 
       // ---- What the map's stores ask of this view -----------------------------------------------
       let lastSelected = get(selectedPersonId);
       const unsubscribers = [
         selectedPersonId.subscribe((id) => {
           highlight();
-          // Like the 2D auto-zoom: a NEW selection is framed; deselecting does not move the camera.
+          // The auto-zoom: a NEW selection is framed; deselecting does not move the camera.
           if (id !== null && id !== lastSelected) {
             const i = index.get(id);
-            if (i !== undefined) frameIndex(i);
+            if (i !== undefined) frameIndex(i, starView(id));
           }
           lastSelected = id;
           request();
@@ -706,33 +849,29 @@
           controls.autoRotate = on;
           request();
         }),
+        // The 2D/3D button. The first call carries the value already asked for above: no motion.
+        mapView.subscribe((v) => run(views.want(v))),
       ];
 
       const driver: Sky3DDriver = {
-        frameStar(personId) {
+        frameStar(personId, view, instant) {
           const i = index.get(personId);
           if (i === undefined) return false;
-          frameIndex(i);
+          frameIndex(i, view, instant);
           return true;
         },
-        showWholeSky() {
-          if (!landing) void fly(wholeSkyPose(), 800);
-        },
+        showWholeSky,
         zoomBy(factor) {
-          if (!landing)
-            void fly({ distance: Math.max(controls.minDistance, pose().distance / factor) }, 300);
-        },
-        land(view) {
-          if (landing) return landing;
-          autoRotate.set(false);
-          controls.enabled = false;
-          const top2D = topDownCamera(view, vp());
-          landing = fly(
-            { target: top2D.target, distance: top2D.eye.z, polar: TOP_POLAR, azimuth: SOUTH },
-            900,
-            0
-          );
-          return landing;
+          if (!views.busy)
+            void fly(
+              {
+                distance: Math.min(
+                  controls.maxDistance,
+                  Math.max(controls.minDistance, pose().distance / factor)
+                ),
+              },
+              300
+            );
         },
       };
       sky3dDriver.set(driver);
@@ -741,7 +880,7 @@
         sky3dDriver.set(null);
         autoRotate.set(false);
         for (const u of unsubscribers) u();
-        tween?.done();
+        tween?.done(false);
         cancelAnimationFrame(frame);
         window.removeEventListener('keydown', onKey);
         window.removeEventListener('resize', onResize);
@@ -787,7 +926,7 @@
 </div>
 
 <style>
-  /* Above the animated starfield (z-index 0), at the 2D map canvas's level. */
+  /* Above the animated starfield (z-index 0), which would otherwise take every pointer event. */
   .sky3d {
     position: fixed;
     inset: 0;
@@ -800,6 +939,7 @@
     width: 100%;
     height: 100%;
   }
+  /* Under the star, centred, like a map label. */
   .name {
     position: absolute;
     left: 0;
@@ -808,9 +948,6 @@
     white-space: nowrap;
     font-size: 12px;
     line-height: 1;
-  }
-  /* Under the star, centred, like a 2D map label. */
-  .name {
     translate: -50% 10px;
     color: rgba(226, 232, 240, 0.85);
     text-shadow: 0 0 4px #05060f;
