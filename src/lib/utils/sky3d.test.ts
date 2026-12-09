@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
   easeInOut,
   placeLabels,
-  spacedRows,
   middlePromo,
   starPositions3D,
   topDownCamera,
@@ -107,12 +106,5 @@ describe('placeLabels', () => {
   it('keeps at most `maxNear` names of nearby stars', () => {
     const many = Array.from({ length: 10 }, (_, i) => at(i, i * 200, 0, 'near', 'X'));
     expect(placeLabels(many, 3)).toHaveLength(3);
-  });
-});
-
-describe('spacedRows', () => {
-  it('keeps rows at least the gap apart, top to bottom', () => {
-    const rows = [{ y: 50 }, { y: 10 }, { y: 20 }, { y: 31 }];
-    expect(spacedRows(rows, 18).map((r) => r.y)).toEqual([10, 31, 50]);
   });
 });

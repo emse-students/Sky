@@ -13,7 +13,7 @@
    *   neighbourhood, which stays bright while the rest dims; a click on empty sky deselects (a tap
    *   toggles the controls, as on the map). Colours are the 2D legend's.
    * - Names: the selected star, its neighbourhood and the stars nearest the camera, placed so no
-   *   two overlap; the hovered star's on top. The promotions are written beside their layers.
+   *   two overlap; the hovered star's on top.
    * - Controls follow SolidWorks (owner, 2026-12-08): middle drag turns, Ctrl + middle pans,
    *   Shift + middle zooms, the wheel zooms to the cursor, a middle click on a star makes it the
    *   centre of rotation, a middle double click or F shows the whole sky; arrows turn by 15 degrees
@@ -40,10 +40,7 @@
     FOV_DEGREES,
     easeInOut,
     indicesOf,
-    middlePromo,
     placeLabels as keepReadable,
-    promoDepth,
-    spacedRows,
     starPositions3D,
     topDownCamera,
     type LabelCandidate,
@@ -61,7 +58,6 @@
   let canvas: HTMLCanvasElement;
   let unsupported = $state(false);
   let labels = $state<LabelCandidate[]>([]);
-  let years = $state<{ level: number; x: number; y: number }[]>([]);
 
   /** Tilt of the camera from straight-down once the sky has lifted (radians). */
   const LIFTED_POLAR = (55 * Math.PI) / 180;
@@ -134,7 +130,6 @@
         const p = byId.get(s.id);
         return p ? getPersonName(p) : '';
       });
-      const middle = middlePromo(graph.people);
       const bounds = computePromoBounds(stars.map((s) => byId.get(s.id)?.level ?? null));
       const base = new Float32Array(n * 3);
       const tint = new THREE.Color();
@@ -216,7 +211,7 @@
         makeLinks(adoption, ADOPTION_RGB, true),
       ];
 
-      // Bounds of the sky, for the whole-sky view and the promotion labels.
+      // Bounds of the sky, for the whole-sky view.
       let minX = Infinity;
       let maxX = -Infinity;
       let minY = Infinity;
@@ -227,11 +222,6 @@
         minY = Math.min(minY, s.y);
         maxY = Math.max(maxY, s.y);
       }
-      const levels = [
-        ...new Set(
-          graph.people.map((p) => p.level).filter((l): l is number => typeof l === 'number')
-        ),
-      ].sort((a, b) => a - b);
 
       // ---- Highlight of the selection's neighbourhood -----------------------------------------
       let selectedIndex: number | null = null;
@@ -484,7 +474,7 @@
         return { x, y };
       };
 
-      /** Names to show this frame (see `placeLabels` in sky3d.ts), and the promotion marks. */
+      /** Names to show this frame (see `placeLabels` in sky3d.ts). */
       const placeLabels = (): void => {
         const wanted: { i: number; kind: LabelKind }[] = [];
         if (selectedIndex !== null) wanted.push({ i: selectedIndex, kind: 'selected' });
@@ -522,17 +512,6 @@
           if (at) candidates.push({ key: i, text: names[i], x: at.x, y: at.y, kind });
         }
         labels = keepReadable(candidates, MAX_NEAR_LABELS);
-
-        // Promotions beside their layers, once the sky has some depth; never two touching.
-        const marks: { level: number; x: number; y: number }[] = [];
-        if (lift > 0.3) {
-          const side = { x: maxX + 600, y: (minY + maxY) / 2 };
-          for (const level of levels) {
-            const at = toScreen({ ...side, z: (promoDepth(level, middle) - reference) * lift });
-            if (at) marks.push({ level, ...at });
-          }
-        }
-        years = spacedRows(marks, 18);
       };
 
       function draw(now: number): void {
@@ -799,9 +778,6 @@
 
 <div class="sky3d" bind:this={host}>
   <canvas bind:this={canvas} aria-label={m.sky3d_canvas_label()}></canvas>
-  {#each years as y (y.level)}
-    <span class="year" style:transform="translate({y.x}px, {y.y}px)">{y.level}</span>
-  {/each}
   {#each labels as l (l.key)}
     <span class="name {l.kind}" style:transform="translate({l.x}px, {l.y}px)">{l.text}</span>
   {/each}
@@ -824,8 +800,7 @@
     width: 100%;
     height: 100%;
   }
-  .name,
-  .year {
+  .name {
     position: absolute;
     left: 0;
     top: 0;
@@ -854,11 +829,6 @@
   }
   .name.near {
     color: rgba(226, 232, 240, 0.6);
-  }
-  .year {
-    translate: 0 -50%;
-    color: rgba(148, 163, 184, 0.75);
-    font-variant-numeric: tabular-nums;
   }
   .notice {
     position: absolute;
