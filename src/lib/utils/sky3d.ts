@@ -157,3 +157,55 @@ export function placeLabels(candidates: LabelCandidate[], maxNear: number): Labe
   }
   return kept;
 }
+
+/** The map's two views: flat (`'2d'`) and lifted into space (`'3d'`). */
+export type SkyView = '2d' | '3d';
+/** The motion that takes the map from one view to the other. */
+export type SkyMotion = 'rise' | 'settle';
+
+/**
+ * The switch between the views, as a state machine: one motion at a time, and a view asked for
+ * during a motion is applied when it ends - so a fast double tap on the 2D/3D button ends on the
+ * view the button shows, never on the other one, and never half lifted. The map runs the motion
+ * `want` or `arrived` returns, and calls `arrived` only when that motion REACHED its end (an
+ * interrupted motion, at unmount, never arrives).
+ */
+export class ViewSwitch {
+  private current: SkyView;
+  private wanted: SkyView;
+  private running: SkyMotion | null = null;
+
+  constructor(initial: SkyView) {
+    this.current = initial;
+    this.wanted = initial;
+  }
+
+  /** The view the map is in (during a motion: the one it left). */
+  get view(): SkyView {
+    return this.current;
+  }
+
+  /** True while a motion runs: nothing else may move the camera. */
+  get busy(): boolean {
+    return this.running !== null;
+  }
+
+  /** Ask for `view`. Returns the motion to start now, or null (already there, or one runs). */
+  want(view: SkyView): SkyMotion | null {
+    this.wanted = view;
+    return this.next();
+  }
+
+  /** The running motion reached its end. Returns the next motion to start, or null. */
+  arrived(): SkyMotion | null {
+    if (this.running) this.current = this.running === 'rise' ? '3d' : '2d';
+    this.running = null;
+    return this.next();
+  }
+
+  private next(): SkyMotion | null {
+    if (this.running || this.wanted === this.current) return null;
+    this.running = this.wanted === '3d' ? 'rise' : 'settle';
+    return this.running;
+  }
+}

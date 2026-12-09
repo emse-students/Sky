@@ -216,8 +216,11 @@ of this renderer the map itself (the 2D canvas, `GraphCanvas`, is deleted).
   the map reacts to it: lifting, the sky rises AROUND the depth of the selected star (lifting around
   the middle promotion sent a recent star straight past the camera) while the camera tilts;
   flattening, the camera comes back over the selected star's neighbourhood (`starView`), else over
-  what it looked at. During either motion no gesture, key or action moves the camera, so the sky
-  is never left half lifted under the other view's controls.
+  what it looked at. The switch is a state machine (`ViewSwitch` in `sky3d.ts`, unit-tested): one
+  motion at a time, a view asked for during a motion applied when it ends (a fast double tap ends
+  on the view the button shows), and during a motion no gesture, key or action moves the camera,
+  so the sky is never left half lifted under the other view's controls. A tween's promise says
+  whether it ARRIVED: only an arrival hands over to the next view.
 - **Controls, after SolidWorks**: middle drag turns, Ctrl + middle drag pans, Shift + middle drag
   zooms, the wheel zooms to the cursor, a middle click on a star makes it the centre of rotation, a
   middle double click or F shows the whole sky, arrows turn by 15 degrees (Shift: 90), Ctrl + arrows

@@ -55,7 +55,9 @@
     starPositions3D,
     topDownCamera,
     viewFromTopDown,
+    ViewSwitch,
     type LabelCandidate,
+    type SkyMotion,
     type LabelKind,
     type Vec3,
   } from '#lib/utils/sky3d.js';
@@ -142,6 +144,11 @@
         unsupported = true;
         return;
       }
+      // Released even if the setup below throws; replaced by the full cleanup once it completes.
+      cleanup = () => {
+        renderer.dispose();
+        renderer.forceContextLoss();
+      };
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       renderer.setSize(host.clientWidth, host.clientHeight, false);
       renderer.setClearColor(0x000000, 0);
@@ -337,7 +344,7 @@
       controls.maxDistance =
         3 * Math.max(400, (Math.hypot(maxX - minX, maxY - minY) * 0.625) / tanHalf);
       /** Flat: a map's gestures, nothing turns. Lifted: the SolidWorks mapping (see the header). */
-      let flat = get(mapView) === '2d';
+      let flat = true;
       const applyControls = (): void => {
         controls.enableRotate = !flat;
         controls.mouseButtons = flat
@@ -395,19 +402,17 @@
         liftTo: number;
         start: number;
         ms: number;
-        done: () => void;
+        /** Settles the tween's promise: true when it reached its end, false when cut short. */
+        done: (arrived: boolean) => void;
       }
       let tween: Tween | null = null;
       /** The star the camera is flying to frame, so a second ask for it does not restart the flight. */
       let framing: number | null = null;
-      /**
-       * The switch between the views, while it runs: nothing else may move the camera, or a gesture
-       * would leave the sky half lifted under the other view's controls.
-       */
-      let switching = false;
-      const fly = (to: Partial<Pose>, ms: number, liftTo = lift): Promise<void> =>
+      /** The switch between the views (`ViewSwitch`): while a motion runs, nothing else moves. */
+      const views = new ViewSwitch('2d');
+      const fly = (to: Partial<Pose>, ms: number, liftTo = lift): Promise<boolean> =>
         new Promise((resolve) => {
-          tween?.done();
+          tween?.done(false);
           framing = null;
           const from = pose();
           const full: Pose = { ...from, ...to };
@@ -448,7 +453,7 @@
           const done = tween.done;
           tween = null;
           framing = null;
-          done();
+          done(true);
         }
       };
 
@@ -498,11 +503,11 @@
        * space. `instant` puts it there on this frame (the landing on one's own star).
        */
       const frameIndex = (i: number, view: View | null = null, instant = false): void => {
-        if (switching || framing === i) return;
+        if (views.busy || framing === i) return;
         if (flat) {
           if (!view) return;
           if (instant) {
-            tween?.done();
+            tween?.done(false);
             tween = null;
             setPose(flatPose(view));
             request();
@@ -624,6 +629,9 @@
 
       // ---- Mouse and touch: the SolidWorks mapping on top of OrbitControls ----------------------
       let down: { x: number; y: number; button: number; type: string } | null = null;
+      /** Pointers on the canvas now; a gesture that ever had two is a pinch, never a tap. */
+      let pointers = 0;
+      let multi = false;
       let lastMiddleClick = 0;
       const onDownCapture = (e: PointerEvent): void => {
         // Runs before OrbitControls reads the button: the modifier picks what a middle drag does.
@@ -634,12 +642,22 @@
               ? THREE.MOUSE.DOLLY
               : THREE.MOUSE.ROTATE;
         }
-        down = { x: e.clientX, y: e.clientY, button: e.button, type: e.pointerType };
+        // A primary pointer starts a new gesture: a count left over by an up the canvas never saw
+        // (released outside it) cannot turn every later tap into a pinch.
+        pointers = e.isPrimary ? 1 : pointers + 1;
+        multi = pointers > 1;
+        down = multi ? null : { x: e.clientX, y: e.clientY, button: e.button, type: e.pointerType };
       };
       const onUp = (e: PointerEvent): void => {
         const start = down;
         down = null;
-        if (switching || !start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+        pointers = Math.max(0, pointers - 1);
+        if (multi) {
+          if (pointers === 0) multi = false;
+          return;
+        }
+        if (views.busy || !start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5)
+          return;
         const hit = pick(e.clientX, e.clientY);
         if (start.button === 1) {
           const now = performance.now();
@@ -678,6 +696,8 @@
       const onContextMenu = (e: MouseEvent): void => e.preventDefault();
       const onCancel = (): void => {
         down = null;
+        pointers = Math.max(0, pointers - 1);
+        if (pointers === 0) multi = false;
       };
       canvas.addEventListener('pointerdown', onDownCapture, { capture: true });
       canvas.addEventListener('pointerup', onUp);
@@ -690,7 +710,7 @@
       const onKey = (e: KeyboardEvent): void => {
         // Ctrl is only the pan modifier of the arrows: Ctrl + F and Ctrl + Z stay the browser's.
         // Keys pressed in the person sheet scroll it, they do not turn the sky.
-        if (typing(e) || e.metaKey || e.altKey || switching) return;
+        if (typing(e) || e.metaKey || e.altKey || views.busy) return;
         if (e.ctrlKey && !e.key.startsWith('Arrow')) return;
         if ((e.target as Element | null)?.closest?.('[role="dialog"]')) return;
         const p = pose();
@@ -752,57 +772,60 @@
       // ---- The switch between the views, one motion each way ----------------------------------
       /** The whole sky: flat, the map's own fit (clear of the top bar); lifted, from an angle. */
       function showWholeSky(view: View | null = wholeSkyView()): void {
-        if (switching) return;
+        if (views.busy) return;
         if (flat) {
           if (view) void fly(flatPose(view), 800, 0);
         } else {
           void fly(wholeSkyPose(), 800);
         }
       }
+      /** Start the motion `ViewSwitch` asks for, if any. */
+      const run = (motion: SkyMotion | null): void => {
+        if (motion === 'rise') rise();
+        else if (motion === 'settle') settle();
+      };
+      /** A motion reached its end: the new view's controls, then whatever was asked meanwhile. */
+      const arrived = (reached: boolean): void => {
+        // Cut short only at unmount: the component is going, there is nothing to hand over.
+        if (!reached) return;
+        const next = views.arrived();
+        flat = views.view === '2d';
+        applyControls();
+        controls.enabled = true;
+        run(next);
+      };
       /** Lift the sky around the selected star's depth while the camera tilts. */
-      const rise = (): void => {
+      function rise(): void {
+        controls.enabled = false;
         reference = selectedIndex !== null ? stars[selectedIndex].z : 0;
         applyLift();
-        flat = false;
-        applyControls();
         // Lifted, a neighbourhood spreads in depth too: step back enough to keep it all in view.
         const now = pose().distance;
         const distance =
           selectedIndex !== null
             ? Math.max(now, distanceToShow(familyRadius(selectedIndex, 1)))
             : now;
-        switching = true;
-        void fly({ polar: LIFTED_POLAR, distance }, 1100, 1).then(() => {
-          switching = false;
-        });
-      };
+        void fly({ polar: LIFTED_POLAR, distance }, 1100, 1).then(arrived);
+      }
       /**
        * Flatten the sky back onto the map (owner, 2026-12-08): over the selected star's
        * neighbourhood, else over what the camera looked at.
        */
-      const settle = (): void => {
+      function settle(): void {
         autoRotate.set(false);
+        controls.enabled = false;
         const id = get(selectedPersonId);
         const view = (id !== null && starView(id)) || currentView();
-        switching = true;
-        controls.enabled = false;
-        void fly(flatPose(view), 900, 0).then(() => {
-          switching = false;
-          flat = true;
-          applyControls();
-          controls.enabled = true;
-        });
-      };
+        void fly(flatPose(view), 900, 0).then(arrived);
+      }
 
       // ---- Start: the map's last view, flat; lifted at once when the 3D view is the one asked ---
       const cam = get(cameraStore);
       setPose(flatPose({ x: cam.x, y: cam.y, zoom: cam.zoom }));
       highlight();
       applyLift();
-      const startFlat = flat;
-      flat = true;
       applyControls();
-      if (!startFlat) rise();
+      run(views.want(get(mapView)));
       request();
 
       // ---- What the map's stores ask of this view -----------------------------------------------
@@ -826,13 +849,8 @@
           controls.autoRotate = on;
           request();
         }),
-        // The 2D/3D button. The first call carries the current value, already applied above.
-        mapView.subscribe((v) => {
-          const wantFlat = v === '2d';
-          if (wantFlat === flat) return;
-          if (wantFlat) settle();
-          else rise();
-        }),
+        // The 2D/3D button. The first call carries the value already asked for above: no motion.
+        mapView.subscribe((v) => run(views.want(v))),
       ];
 
       const driver: Sky3DDriver = {
@@ -844,8 +862,16 @@
         },
         showWholeSky,
         zoomBy(factor) {
-          if (!switching)
-            void fly({ distance: Math.max(controls.minDistance, pose().distance / factor) }, 300);
+          if (!views.busy)
+            void fly(
+              {
+                distance: Math.min(
+                  controls.maxDistance,
+                  Math.max(controls.minDistance, pose().distance / factor)
+                ),
+              },
+              300
+            );
         },
       };
       sky3dDriver.set(driver);
@@ -854,7 +880,7 @@
         sky3dDriver.set(null);
         autoRotate.set(false);
         for (const u of unsubscribers) u();
-        tween?.done();
+        tween?.done(false);
         cancelAnimationFrame(frame);
         window.removeEventListener('keydown', onKey);
         window.removeEventListener('resize', onResize);
