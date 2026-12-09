@@ -60,7 +60,8 @@ places any person missing from `positions.json` on a deterministic outer ring
 (angle + radius from `hashString(id)`). This guarantees the whole roster is
 visible even when `positions.json` lags the graph (a node added since the last
 recompute, or a recompute that failed server-side). It logs a warning suggesting
-a positions recompute. The scatter mirrors the server's `scatterIsolated`.
+a positions recompute. This is the client's own fallback: the server sows lone stars in the gaps
+(`sowLoneStars`), which needs the whole layout.
 
 ## Rendering
 
@@ -226,7 +227,7 @@ The map has two views of the same sky. The 2D map opens; the 3D sky is a button 
 (under "whole sky"), on phones too. The prototype page `/ciel-3d` is gone: its address redirects
 to the map (`routes/ciel-3d/+server.ts`). Owner's decisions of 2026-12-08, all taken on the
 recommended option: the button lives in the map; 2D by default; names of the selection's
-neighbourhood and of the nearest stars; promotions written beside their layers; recent promotions
+neighbourhood and of the nearest stars; recent promotions
 towards the viewer; slow turn off by default; back to 2D on the selected star; SolidWorks controls.
 
 - **One set of stores.** `Sky3DCanvas.svelte` replaces `GraphCanvas` while `mapView` is `'3d'`;
@@ -246,7 +247,8 @@ towards the viewer; slow turn off by default; back to 2D on the selected star; S
   dashed. Outside the selection's neighbourhood (focus depth) stars and links dim.
 - **Names** (`placeLabels`, pure): the selected star, its neighbourhood (40 at most, nearest
   first), the hovered star, and up to 15 stars nearest the camera, each kept only if it overlaps no
-  name already kept. Promotion years sit beside their layers, never two closer than 18 px.
+  name already kept. No promotion year is written (owner, 2026-12-09: the depth and the colours
+  say it).
 - **Controls, after SolidWorks**: middle drag turns, Ctrl + middle drag pans, Shift + middle drag
   zooms, the wheel zooms to the cursor, a middle click on a star makes it the centre of rotation, a
   middle double click or F shows the whole sky, arrows turn by 15 degrees (Shift: 90), Ctrl + arrows

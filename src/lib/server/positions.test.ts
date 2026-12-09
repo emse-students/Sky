@@ -37,7 +37,7 @@ const EDGES: [string, string][] = [
   ['e', 'f'],
 ];
 
-/** The connected six. The other two are placed by `scatterIsolated`, not by ForceAtlas2. */
+/** The connected six. The other two are sown by `sowLoneStars`, not by ForceAtlas2. */
 const LINKED = ['a', 'b', 'c', 'd', 'e', 'f'];
 const ISOLATED = ['lone-1', 'lone-2'];
 
@@ -101,17 +101,23 @@ describe('layoutGraph', () => {
     }
   });
 
-  it('keeps lone stars well outside the connected cluster', () => {
+  it('sows lone stars near the cluster, never on top of a linked star', () => {
     const positions = layoutGraph(NODE_IDS, EDGES);
 
     const clusterRadius = Math.max(
       ...LINKED.map((id) => Math.hypot(positions[id].x, positions[id].y))
     );
     for (const id of ISOLATED) {
-      // ISOLATED_GAP is 2500 in the module. Asserting "further out than the cluster, by a lot"
-      // rather than the constant itself keeps this a statement about the RESULT, which is what a
-      // reader of the map would notice, instead of a restatement of a line of the source.
-      expect(Math.hypot(positions[id].x, positions[id].y)).toBeGreaterThan(clusterRadius + 2000);
+      // In the gaps of the sky (owner, 2026-12-09), not 2500 units past its rim as they were: close
+      // to the cluster, yet at least a link's length from every linked star so none reads as linked.
+      expect(Math.hypot(positions[id].x, positions[id].y)).toBeLessThan(clusterRadius + 1000);
+      for (const other of LINKED) {
+        const d = Math.hypot(
+          positions[id].x - positions[other].x,
+          positions[id].y - positions[other].y
+        );
+        expect(d, `${id} clear of ${other}`).toBeGreaterThan(90);
+      }
     }
   });
 
@@ -137,7 +143,11 @@ describe('layoutGraph', () => {
   });
 });
 
-/** Produced by the versions in `bun.lock` on 2026-08-31. See the test above before changing it. */
+/**
+ * Produced by the versions in `bun.lock` on 2026-08-31; the lone stars moved on 2026-12-09, when they
+ * were sown in the gaps instead of scattered past the rim (the family itself did not move). See the
+ * test above before changing it.
+ */
 const FROZEN: Record<string, [number, number]> = {
   a: [313, 118],
   b: [332, -9],
@@ -145,6 +155,6 @@ const FROZEN: Record<string, [number, number]> = {
   d: [-88, -10],
   e: [-289, -48],
   f: [-423, -80],
-  'lone-1': [6735, 2438],
-  'lone-2': [-5257, -165],
+  'lone-1': [169, 368],
+  'lone-2': [190, -376],
 };

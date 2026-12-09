@@ -195,12 +195,23 @@ function:
    the average edge length equals `TARGET_EDGE_LENGTH` (180). Iterations scale
    with component size (200 / 400 / 600).
    Then the component's crossings are removed by **local repair** (`untangle.ts`, below).
-2. Components are packed as **non-overlapping circles**, biggest first, each
-   placed at the spot closest to the origin that does not overlap
-   (`packCircles`/`findSpot`), with a `COMPONENT_MARGIN` (220) gap.
-3. Lone people (no link) are **scattered deterministically** on outer rings,
-   angle and radius derived from a stable hash of their id (`scatterIsolated`),
-   beyond `ISOLATED_GAP` (2500).
+2. The families nest into one **compact galaxy** (`galaxy.ts`, `packFamilies`, owner 2026-12-09):
+   on a grid of `CELL` (90) units, a family's footprint is the cells its stars AND links cover;
+   biggest first, each family takes the free spot nearest the centre, trying 8 rigid rotations
+   there, and reserves its footprint grown by `MARGIN_CELLS` (5 cells, 450 units). No link can
+   cross another family's, and the small families settle in the big one's hollows.
+3. Lone people (no link) are **sown in the gaps** (`sowLoneStars`): on a free cell inside the
+   galaxy's radius, at least two cells (one link) from any family and one from each other, the
+   cell picked by a stable hash of their id; the band widens past the rim only when no gap is left.
+
+**Why not circles (until 2026-12-09).** Each family was packed as the circle enclosing it. The big
+family's circle was blown up by one long arm, so every other family had to sit outside it: an empty
+ring around the centre, holes between chain-shaped families whose circles were far bigger than
+their shapes, and the lone stars scattered 2500 to 8500 units past the rim. On the production graph
+of 2026-12-09 (1904 people, 97 families, 101 lone people) the sky was 43,600 units across; packed by
+silhouette it is about 15,000, with no crossing between families. Two margins were tried on it: at
+2 cells the sky was one dense cluster, at 7 every family stood apart; 5 keeps it open and still
+lets families nest. Packing takes about 60 ms; the families' own ForceAtlas2 is the cost.
 
 Determinism (hash-based scatter, fixed iteration counts) means repeated runs on
 the same graph are stable.

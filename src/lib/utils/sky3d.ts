@@ -157,17 +157,3 @@ export function placeLabels(candidates: LabelCandidate[], maxNear: number): Labe
   }
   return kept;
 }
-
-/** Rows (sorted by screen y) kept at least `gap` pixels apart, top to bottom. */
-export function spacedRows<T extends { y: number }>(rows: T[], gap: number): T[] {
-  const sorted = [...rows].sort((a, b) => a.y - b.y);
-  const kept: T[] = [];
-  let lastY = -Infinity;
-  for (const r of sorted) {
-    if (r.y - lastY >= gap) {
-      kept.push(r);
-      lastY = r.y;
-    }
-  }
-  return kept;
-}
