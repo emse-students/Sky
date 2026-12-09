@@ -177,6 +177,27 @@ a 403 `{ code: "STEP_UP_REQUIRED" }` for a `fetch`. `hooks.client.ts` wraps
 the caller does with the answer. The mark rides on the session row the session
 handler already reads, so it costs no query.
 
+**It brings the user back to where they were.** The step-up sign-in is
+`/auth/login?returnTo=<path>`: `/auth/login` keeps the path in a short-lived
+httpOnly cookie (`__login_return_to`, like the OIDC state), and `/auth/callback`
+(and `/auth/link`, after a record choice) redirects to it. The path is
+validated by `safeReturnTo` (`src/lib/return-to.ts`): a path on this origin, one
+leading slash, no `//`, no backslash, no control character, and never inside
+`/auth/` (no loop); anything else falls back to `/`. The handoff `dest` check is
+the same function (`handoffDestAllowed` delegates to `isSafeLocalPath`). Where
+the path comes from: the client `fetch` wrapper sends `location` (path and
+query); the 303 and the redirect ActionResult use the same-origin `Referer`
+(a form posts to `page?/action`, which is not a page to return to).
+
+**The warning comes before the form is filled.** `StepUpNotice.svelte` reads
+`page.data.user.viaHandoff` (set in `+layout.server.ts`) and renders a notice
+with a button, "Confirmer avec MiConnect pour modifier", that starts the step-up
+sign-in returning to the current page. It renders nothing for an ordinary
+session. It is the single place for it: `AddRelativeModal`, the tree page's edit
+and delete form, the admin people page and the account relink each include it,
+so a new write UI adds one line. The guard itself is unchanged: every write is
+still refused for a marked session, whatever the UI shows.
+
 ## Admin roles
 
 `role` is a column on `people` (`'user'` | `'admin'`) and is the source of truth.

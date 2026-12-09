@@ -14,6 +14,7 @@ import { openSignedInSession } from '#lib/server/session.js';
 import { admits, roleAtSignIn } from '#lib/server/admission.js';
 import { PENDING_COOKIE_NAME } from '#lib/server/link.js';
 import { m } from '#lib/paraglide/messages.js';
+import { RETURN_TO_COOKIE, safeReturnTo } from '#lib/return-to.js';
 
 const STATE_COOKIE_NAME = '__oidc_state';
 const NONCE_COOKIE_NAME = '__oidc_nonce';
@@ -104,7 +105,9 @@ export const GET: RequestHandler = async ({ cookies, url }) => {
 
     openSignedInSession(cookies, resolution.personId);
     console.debug(`[CALLBACK] Session opened for ${resolution.personId} (role=${role})`);
-    throw redirect(302, '/');
+    const returnTo = safeReturnTo(cookies.get(RETURN_TO_COOKIE));
+    cookies.delete(RETURN_TO_COOKIE, { path: '/' });
+    throw redirect(302, returnTo);
   } catch (e) {
     // Redirects (link choice, success, ICM gate) and error() are thrown as
     // SvelteKit objects: rethrow them as-is.
