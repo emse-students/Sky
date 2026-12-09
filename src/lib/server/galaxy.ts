@@ -34,8 +34,9 @@ export const CELL = 90;
  */
 const MARGIN_CELLS = 5;
 /**
- * Cells between a lone star and any family: two, one link length, so a lone star never reads as
- * linked; smaller than the families' own margin, so it fits in the gaps between them.
+ * Cells between a lone star's cell and any family's: two. With the rounding of a star to its cell
+ * and the jitter, a lone star sits at least about 130 units (most of a link) from any family's star,
+ * so it does not read as linked; smaller than the families' own margin, so it fits in their gaps.
  */
 const LONE_CLEARANCE_CELLS = 2;
 /** Cells kept free around a lone star, so lone stars do not clump. */
@@ -122,19 +123,14 @@ export function packFamilies(families: Family[]): {
   const taken: Cells = new Set();
   const near: Cells = new Set();
   const order = families
-    .map((f, index) => ({ f, index, size: Object.keys(f.nodes).length }))
+    .map((f) => ({ f, size: Object.keys(f.nodes).length, first: Object.keys(f.nodes).sort()[0] }))
     // Biggest first; ties by the smallest id, so the order never depends on the input's.
-    .sort(
-      (a, b) =>
-        b.size - a.size ||
-        (Object.keys(a.f.nodes).sort()[0] < Object.keys(b.f.nodes).sort()[0] ? -1 : 1)
-    );
+    .sort((a, b) => b.size - a.size || (a.first < b.first ? -1 : 1));
 
-  // Wide enough for every family laid end to end: the search always ends on a free spot.
-  let reach = 4;
-  for (const { f } of order) reach += footprint(f.nodes, f.links).size + 2 * MARGIN_CELLS + 2;
-  const walk = spiral(Math.ceil(Math.sqrt(reach)) * 2 + 8);
-
+  /** Farthest reserved cell from the centre, in cells. */
+  let takenReach = 0;
+  let walkRadius = 0;
+  let walk = spiral(0);
   for (const { f } of order) {
     const shapes = Array.from({ length: ROTATIONS }, (_, k) => {
       const angle = (k * 2 * Math.PI) / ROTATIONS;
@@ -142,6 +138,20 @@ export function packFamilies(families: Family[]): {
       for (const [id, p] of Object.entries(f.nodes)) nodes[id] = rotate(p, angle);
       return { nodes, cells: coords(footprint(nodes, f.links)) };
     });
+    // Any offset farther than this is free: each cell of the family then lies beyond every
+    // reserved cell. So the walk always ends on a free spot, whatever the families' shapes - an
+    // area bound (the walk's first version) does not hold for sparse, long-armed families.
+    let shapeReach = 0;
+    for (const { cells } of shapes) {
+      for (const [i, j] of cells) shapeReach = Math.max(shapeReach, Math.hypot(i, j));
+    }
+    const needed = Math.ceil(takenReach + shapeReach) + 1;
+    if (needed > walkRadius) {
+      // Grown by half again at least, so the walk is rebuilt a few times, not once per family. Its
+      // order does not depend on its radius, so a wider walk finds the same nearest spot.
+      walkRadius = Math.max(needed, Math.ceil(walkRadius * 1.5));
+      walk = spiral(walkRadius);
+    }
     let placed = false;
     for (const [di, dj] of walk) {
       for (const shape of shapes) {
@@ -152,7 +162,13 @@ export function packFamilies(families: Family[]): {
           positions[id] = moved[id];
         }
         const cells = footprint(moved, f.links);
-        for (const c of grow(cells, MARGIN_CELLS)) taken.add(c);
+        for (const c of grow(cells, MARGIN_CELLS)) {
+          taken.add(c);
+          takenReach = Math.max(
+            takenReach,
+            Math.hypot(Math.floor(c / 65536) - 32768, (c % 65536) - 32768)
+          );
+        }
         for (const c of grow(cells, LONE_CLEARANCE_CELLS)) near.add(c);
         placed = true;
         break;
@@ -160,7 +176,7 @@ export function packFamilies(families: Family[]): {
       if (placed) break;
     }
     if (!placed) {
-      // The walk covers more cells than all families together: reaching here is a defect.
+      // The walk reaches past every reserved cell (see `needed`): reaching here is a defect.
       throw new Error(`packFamilies: no free spot for a family of ${Object.keys(f.nodes).length}`);
     }
   }

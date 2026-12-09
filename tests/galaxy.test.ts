@@ -60,6 +60,41 @@ describe('packFamilies', () => {
   });
 });
 
+/** A star of `arms` straight arms of `length` stars each, named `${prefix}...`: wide and sparse. */
+function spider(prefix: string, arms: number, length: number): Family {
+  const nodes: Record<string, Point> = { [`${prefix}hub`]: { x: 0, y: 0 } };
+  const links: [string, string][] = [];
+  for (let a = 0; a < arms; a++) {
+    const angle = (a * 2 * Math.PI) / arms;
+    let previous = `${prefix}hub`;
+    for (let k = 1; k <= length; k++) {
+      const id = `${prefix}${a}-${k}`;
+      nodes[id] = { x: Math.cos(angle) * k * 180, y: Math.sin(angle) * k * 180 };
+      links.push([previous, id]);
+      previous = id;
+    }
+  }
+  return { nodes, links };
+}
+
+describe('packFamilies with wide, sparse families', () => {
+  it('always finds a spot: their reach, not their area, bounds the search', () => {
+    // Found by review (2026-12-09): two such spiders made the first version throw, its search
+    // bounded by the families' total AREA, which a long-armed family exceeds in reach.
+    for (const [arms, length] of [
+      [4, 50],
+      [3, 80],
+    ]) {
+      const families = [spider('p', arms, length), spider('q', arms, length), chain('r', 3)];
+      const { positions } = packFamilies(families);
+      const p = Object.keys(families[0].nodes);
+      const q = Object.keys(families[1].nodes);
+      expect(Object.keys(positions)).toHaveLength(p.length + q.length + 3);
+      expect(closest(p, q, positions)).toBeGreaterThan(4 * CELL);
+    }
+  }, 60_000);
+});
+
 describe('sowLoneStars', () => {
   it('sows each lone star clear of every family and of each other, inside the sky', () => {
     const { positions, near } = packFamilies([chain('a', 20), chain('b', 6), chain('c', 6)]);
