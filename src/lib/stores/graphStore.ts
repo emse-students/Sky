@@ -150,6 +150,11 @@ function createGraphStore() {
 
         // Fetch graph structure
         const dataRes = await fetch(`/api/graph?t=${timestamp}`);
+        if (!dataRes.ok) {
+          // An error answer is not a graph: drawing it would show an empty map with no explanation.
+          console.error(`Failed to load graph data: HTTP ${dataRes.status}`);
+          return;
+        }
         const data = (await dataRes.json()) as GraphDataFile;
 
         // Fetch positions computed in-process by the server (see positions.ts)

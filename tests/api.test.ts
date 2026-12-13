@@ -131,3 +131,81 @@ describe('Avatar API degrades on an upstream it cannot use', () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 });
+
+describe('Avatar API hardening', () => {
+  const event = (id: string) =>
+    ({ params: { id } }) as unknown as RequestEvent<{ id: string }, '/api/avatar/[id]'>;
+
+  it('escapes the initials derived from an unknown id in the placeholder SVG', async () => {
+    (getPersonById as Mock).mockReturnValue(null);
+    (getPersonAuthSub as Mock).mockReturnValue(null);
+
+    const response: Response = await getAvatar(event('<.&'));
+    const body = await response.text();
+
+    expect(response.headers.get('Content-Type')).toBe('image/svg+xml');
+    expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(response.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+    expect(body).toContain('>&lt;&amp;</text>');
+  });
+
+  it('drops XML-illegal characters and keeps an emoji whole', async () => {
+    (getPersonById as Mock).mockReturnValue(null);
+    (getPersonAuthSub as Mock).mockReturnValue(null);
+    const emoji = String.fromCodePoint(0x1f600);
+    const control = String.fromCharCode(1);
+
+    const response: Response = await getAvatar(event(`a${control}.${emoji}x`));
+    const body = await response.text();
+
+    // The emoji is one whole code point, not a lone surrogate; the control character is gone.
+    expect(body).toContain(`>A${emoji}</text>`);
+    expect(body).not.toContain(control);
+  });
+
+  it('does not forward a scriptable upstream type; it falls back to initials and says so', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    (getPersonById as Mock).mockReturnValue({ id: 'a.b', prenom: 'Ada', nom: 'BOB' });
+    (getPersonAuthSub as Mock).mockReturnValue('photo-key');
+    const cancel = vi.fn();
+    stubFetch(
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        body: { cancel },
+        arrayBuffer: () => Promise.resolve(new ArrayBuffer(10)),
+        headers: { get: () => 'image/svg+xml' },
+      })
+    );
+
+    const response: Response = await getAvatar(event('a.b'));
+
+    expect(response.headers.get('Content-Type')).toBe('image/svg+xml');
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+    expect(await response.text()).toContain('>AB</text>');
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('image/svg+xml'));
+    expect(cancel).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it('treats a missing content type as not an image', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    (getPersonById as Mock).mockReturnValue(null);
+    (getPersonAuthSub as Mock).mockReturnValue('photo-key');
+    stubFetch(
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        body: null,
+        arrayBuffer: () => Promise.resolve(new ArrayBuffer(10)),
+        headers: { get: () => null },
+      })
+    );
+
+    const response: Response = await getAvatar(event('a.b'));
+
+    expect(response.headers.get('Content-Type')).toBe('image/svg+xml');
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('no content-type'));
+    errorSpy.mockRestore();
+  });
+});

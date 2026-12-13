@@ -39,4 +39,18 @@ describe('POST /api/admin/merge', () => {
     await expect(mergePost(mergeEvent(role))).rejects.toMatchObject({ status: 403 });
     expect(mergePeople).not.toHaveBeenCalled();
   });
+
+  it('does not echo an internal error message, and logs it', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    (mergePeople as Mock).mockImplementationOnce(() => {
+      throw new Error('SQLITE_CORRUPT at /app/database/sky.db');
+    });
+
+    const response = await mergePost(mergeEvent('admin'));
+
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain('SQLITE');
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
 });

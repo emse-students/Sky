@@ -16,8 +16,8 @@ export const POST: RequestHandler = async ({ locals }) => {
     const status = await recalculatePositions();
     return Response.json({ success: true, ...status });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    console.error('[Admin] Manual position recompute failed:', message);
-    return Response.json({ success: false, error: message }, { status: 500 });
+    // The cause stays in the server log; the answer carries no internal message.
+    console.error('[Admin] Manual position recompute failed:', error);
+    return Response.json({ success: false, error: 'Positions recompute failed' }, { status: 500 });
   }
 };

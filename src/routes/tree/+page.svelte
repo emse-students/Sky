@@ -16,6 +16,7 @@
     Pencil,
   } from '@lucide/svelte';
   import AddRelativeModal from '#lib/components/AddRelativeModal.svelte';
+  import StepUpNotice from '#lib/components/StepUpNotice.svelte';
   import BioMarkdown from '#lib/components/BioMarkdown.svelte';
   import { confirmDialog, alertDialog } from '#lib/stores/dialogStore.js';
   import { m } from '#lib/paraglide/messages.js';
@@ -467,6 +468,7 @@
   >
     <div class="edit-dialog" role="dialog" aria-modal="true">
       <h2>{m.tree_edit_dialog_title()}</h2>
+      <StepUpNotice />
       <p class="edit-hint">
         {m.tree_edit_hint()}
       </p>

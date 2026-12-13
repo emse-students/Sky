@@ -1,3 +1,5 @@
+import { currentPath, loginUrlReturningTo } from '#lib/return-to.js';
+
 /**
  * The step-up, as the BROWSER sees it (the server half is `#lib/server/handoff/step-up.js`): a
  * session a Canari sign-in handoff opened is refused any change, every refusal carries the header
@@ -9,8 +11,13 @@
 export const STEP_UP_CODE = 'STEP_UP_REQUIRED';
 /** Set on every refusal, so the client recognises it without reading (and consuming) the body. */
 export const STEP_UP_HEADER = 'x-step-up-required';
-/** Where a refused session is sent: the MiConnect sign-in, which lands on `/`. */
+/** Where a refused session is sent: the MiConnect sign-in, which comes back to the page. */
 export const STEP_UP_LOGIN_PATH = '/auth/login';
+
+/** The step-up sign-in URL that returns to `returnTo` (a path on this origin) after MiConnect. */
+export function stepUpLoginUrl(returnTo?: string | null): string {
+  return loginUrlReturningTo(STEP_UP_LOGIN_PATH, returnTo);
+}
 
 /** Whether a response is the step-up refusal. */
 export function isStepUpRefusal(res: Response): boolean {
@@ -30,7 +37,7 @@ export function installStepUpRedirect(win: Window & typeof globalThis = window):
       console.warn(
         '[step-up] a session opened from Canari needs a MiConnect sign-in for this action'
       );
-      win.location.assign(STEP_UP_LOGIN_PATH);
+      win.location.assign(stepUpLoginUrl(currentPath(win.location)));
     }
     return res;
   };

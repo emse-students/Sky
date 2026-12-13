@@ -5,6 +5,7 @@
   import { personMatchScore } from '#lib/utils/format.js';
   import { confirmDialog } from '#lib/stores/dialogStore.js';
   import { m } from '#lib/paraglide/messages.js';
+  import StepUpNotice from '#lib/components/StepUpNotice.svelte';
   import LocaleSwitcher from '#lib/components/LocaleSwitcher.svelte';
 
   let { data, form } = $props();
@@ -111,6 +112,7 @@
     </ul>
 
     {#if chosenId}
+      <StepUpNotice />
       <form method="POST" action="?/relink" use:enhance bind:this={relinkForm}>
         <input type="hidden" name="targetId" value={chosenId} />
         <button type="button" class="btn-relink" onclick={confirmRelink}>

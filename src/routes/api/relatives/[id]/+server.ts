@@ -8,6 +8,7 @@ import {
 } from '#lib/server/database.js';
 import { isValidPromo, MIN_PROMO } from '#lib/server/promo.js';
 import { m } from '#lib/paraglide/messages.js';
+import { nameError, readJsonObject } from '#lib/server/request-body.js';
 
 /**
  * Edit or delete a placeholder relative (a parrain/fillot not yet linked to a
@@ -43,20 +44,30 @@ export const PUT: RequestHandler = async ({ params, request, locals }) => {
   if (!canManage(locals, params.id)) {
     return Response.json({ error: m.api_unauthorized() }, { status: 403 });
   }
-  const data = (await request.json()) as {
-    prenom?: string;
-    nom?: string;
-    level?: number | string | null;
-  };
+  const data = await readJsonObject(request);
+  if (!data) {
+    return Response.json({ error: m.api_invalid_body() }, { status: 400 });
+  }
   const level = parseLevel(data.level);
-  if (!data.prenom?.trim() || !data.nom?.trim() || level === null) {
+  const refused =
+    nameError(data.prenom, m.modal_required_fields()) ??
+    nameError(data.nom, m.modal_required_fields());
+  if (refused) {
+    return refused;
+  }
+  if (level === null) {
     return Response.json({ error: m.modal_required_fields() }, { status: 400 });
   }
   // Reject typos: no promotion predates the school's founding year.
   if (!isValidPromo(level)) {
     return Response.json({ error: m.api_promo_invalid({ min: MIN_PROMO }) }, { status: 400 });
   }
-  const ok = updatePlaceholderIdentity(params.id, data.prenom, data.nom, level);
+  const ok = updatePlaceholderIdentity(
+    params.id,
+    (data.prenom as string).trim(),
+    (data.nom as string).trim(),
+    level
+  );
   if (!ok) {
     return Response.json({ error: m.api_fiche_not_found_or_linked() }, { status: 409 });
   }
