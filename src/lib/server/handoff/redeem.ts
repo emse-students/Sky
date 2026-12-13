@@ -23,6 +23,7 @@ import {
   type HandoffRefusalClass,
 } from '#lib/server/handoff/handoff-verify.js';
 import type { SessionUser } from '#lib/types/api.js';
+import { isSafeLocalPath } from '#lib/return-to.js';
 
 /** Sky's id in Canari's registry: a constant of this site, never a variable. */
 export const HANDOFF_AUDIENCE = 'sky';
@@ -88,12 +89,7 @@ export function handoffTrust(): { issuer: string; keys: JWTVerifyGetKey } | null
  * check on top, so a token cannot send the browser off the site whatever Canari signed.
  */
 export function handoffDestAllowed(dest: string): boolean {
-  return (
-    dest.startsWith('/') &&
-    !dest.startsWith('//') &&
-    !dest.includes('\\') &&
-    ![...dest].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)
-  );
+  return isSafeLocalPath(dest);
 }
 
 function refuse(status: number, outcome: string, jti: string | null): Redemption {

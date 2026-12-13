@@ -5,6 +5,7 @@
   import { m } from '#lib/paraglide/messages.js';
   import { formatPromoShort } from '#lib/utils/format.js';
   import { confirmDialog } from '#lib/stores/dialogStore.js';
+  import StepUpNotice from '#lib/components/StepUpNotice.svelte';
 
   /**
    * Modal to add a network member for a given slot (role + kind fixed by the
@@ -167,6 +168,8 @@
         <X size={20} />
       </button>
     </header>
+
+    <StepUpNotice />
 
     <div class="search-wrapper">
       <Search size={18} class="s-icon" />

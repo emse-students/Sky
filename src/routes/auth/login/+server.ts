@@ -3,6 +3,12 @@ import type { RequestHandler } from './$types';
 import { generateAuthorizationUrl, getIssuerOrigin } from '#lib/server/oidc.js';
 import { randomBytes } from 'crypto';
 import { m } from '#lib/paraglide/messages.js';
+import {
+  DEFAULT_RETURN_TO,
+  RETURN_TO_COOKIE,
+  RETURN_TO_PARAM,
+  safeReturnTo,
+} from '#lib/return-to.js';
 
 const STATE_COOKIE_NAME = '__oidc_state';
 const NONCE_COOKIE_NAME = '__oidc_nonce';
@@ -33,6 +39,15 @@ export const GET: RequestHandler = ({ cookies, url }) => {
     };
     cookies.set(STATE_COOKIE_NAME, state, cookieOpts);
     cookies.set(NONCE_COOKIE_NAME, nonce, cookieOpts);
+    // Where to come back to after MiConnect (the step-up sends the page the user was on). Validated
+    // here so nothing unsafe is stored, and again by the callback, which is what follows it.
+    const returnTo = safeReturnTo(url.searchParams.get(RETURN_TO_PARAM));
+    if (returnTo !== DEFAULT_RETURN_TO) {
+      console.debug(`[LOGIN] returning to ${returnTo} after sign-in`);
+      cookies.set(RETURN_TO_COOKIE, returnTo, cookieOpts);
+    } else {
+      cookies.delete(RETURN_TO_COOKIE, { path: '/' });
+    }
 
     const callbackUrl = new URL('/auth/callback', url.origin).toString();
     authUrl = generateAuthorizationUrl(callbackUrl, state, nonce);

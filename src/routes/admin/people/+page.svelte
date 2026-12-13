@@ -17,6 +17,7 @@
   import { goto } from '$app/navigation';
   import { confirmDialog, alertDialog } from '#lib/stores/dialogStore.js';
   import { m } from '#lib/paraglide/messages.js';
+  import StepUpNotice from '#lib/components/StepUpNotice.svelte';
 
   let people: any[] = $state([]);
   let searchTerm = $state('');
@@ -294,6 +295,7 @@
   </header>
 
   <div class="admin-content">
+    <StepUpNotice />
     {#if !editingPerson && !isCreating}
       <div class="search-bar">
         <Search size={20} />
@@ -438,6 +440,7 @@
             <X size={20} />
           </button>
         </div>
+        <StepUpNotice />
 
         <div class="form-grid">
           <div class="form-group">

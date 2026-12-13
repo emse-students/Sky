@@ -214,6 +214,12 @@ describe("the vectors, through the vendored verifier with Sky's redirect validat
       expect(redeem.handoffDestAllowed(bad)).toBe(false);
     }
   });
+
+  it('agrees with the shared local-path check on a table of inputs', async () => {
+    const { isSafeLocalPath } = await import('#lib/return-to.js');
+    const table = ['/', '/tree', '//evil', 'https://x', '/\\x', '/a\nb', '/a\tb', 'x', '', '/%2F'];
+    for (const s of table) expect(redeem.handoffDestAllowed(s), s).toBe(isSafeLocalPath(s));
+  });
 });
 
 describe('the redemption', () => {
