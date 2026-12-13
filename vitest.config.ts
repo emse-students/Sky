@@ -1,9 +1,19 @@
 import { defineConfig } from 'vitest/config';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+import { paraglideVitePlugin } from '@inlang/paraglide-js';
 
 export default defineConfig({
-  plugins: [sveltekit({ preprocess: vitePreprocess({ script: true }) })],
+  plugins: [
+    // Paraglide 3 compiles messages into a virtual module that only its Vite plugin resolves, so
+    // the test pipeline needs the same plugin (and the same strategy) as vite.config.ts.
+    paraglideVitePlugin({
+      project: './project.inlang',
+      outdir: './src/lib/paraglide',
+      strategy: ['cookie', 'preferredLanguage', 'baseLocale'],
+    }),
+    sveltekit({ preprocess: vitePreprocess({ script: true }) }),
+  ],
   // `svelte` ships a server build and a client build and picks between them by export condition.
   // Vite resolves to the SERVER one outside a browser, so `mount()` throws
   // `lifecycle_function_unavailable` and no Svelte component can be rendered in a test at all -
