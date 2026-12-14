@@ -30,7 +30,7 @@
   "dependencies": {
     "@fontsource/orbitron": "^5.3.1",
     "@fontsource/space-grotesk": "^5.3.1",
-    "@humanspeak/svelte-markdown": "^2.3.1",
+    "@humanspeak/svelte-markdown": "^2.4.2",
     "@lucide/svelte": "^1.90.0",
     "graphology": "^0.26.0",
     "graphology-components": "^1.5.4",
