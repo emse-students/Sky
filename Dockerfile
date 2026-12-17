@@ -13,7 +13,7 @@
 # version and the image build passes it as `--build-arg BUN_VERSION`; this default exists only so a
 # bare `docker build` with no arguments still produces something. The `-alpine` suffix is NOT in
 # that file and stays here: it is an image variant, not a version.
-ARG BUN_VERSION=1.4.0
+ARG BUN_VERSION=1.4.5
 FROM oven/bun:${BUN_VERSION}-alpine AS build
 WORKDIR /app
 ENV HUSKY=0
@@ -32,18 +32,32 @@ ENV CANARI_API_URL=${CANARI_API_URL}
 # with ERR_UNSUPPORTED_ESM_URL_SCHEME.
 RUN bun run build
 
+# -- Production dependencies ---------------------------------------------------
+# What the running server needs, and nothing else: the build stage's node_modules also holds the
+# development dependencies, among them a native TypeScript compiler binary, which has no business in
+# an image that serves requests (and which the image scan reads as part of it).
+ARG BUN_VERSION=1.4.5
+FROM oven/bun:${BUN_VERSION}-alpine AS prod-deps
+WORKDIR /app
+ENV HUSKY=0
+COPY package.json bun.lock ./
+RUN bun install --frozen-lockfile --ignore-scripts --production
+
 # -- Runtime -------------------------------------------------------------------
 # Repeated because an ARG declared before a FROM is consumed by it; this brings the same value
 # into the second stage rather than introducing another one.
-ARG BUN_VERSION=1.4.0
+ARG BUN_VERSION=1.4.5
 FROM oven/bun:${BUN_VERSION}-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=3001
 # TLS roots for outbound HTTPS (Authentik OIDC, MiGallery avatars).
-RUN apk add --no-cache ca-certificates
+# `apk upgrade`: the base image is rebuilt rarely and carries the packages of its build day; the
+# distribution's security fixes (openssl, musl, busybox, zlib) arrive through the repository first.
+# It also makes the image scan read what this file builds, not the base.
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates
 
-COPY --from=build /app/node_modules ./node_modules
+COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json
 COPY --from=build /app/build ./build
 COPY --from=build /app/scripts ./scripts
