@@ -89,19 +89,38 @@ jobs:
         run: docker build --build-arg "BUN_VERSION=$(cat .bun-version)" --tag image-scan:ci .
 
       # A build proves the image exists, only a boot proves it runs: the production-only
-      # `node_modules` of the runtime stage must hold everything the server loads.
-      - name: Boot it and ask /api/health
+      # `node_modules` of the runtime stage must hold everything the server loads. `/api/health`
+      # never opens the database, so one person and one session are seeded INSIDE the container
+      # (the same rows `scripts/boot-smoke.js` seeds) and `/api/graph`, behind the session gate,
+      # must return that person from `bun:sqlite`.
+      - name: Boot it, ask /api/health and read the database through /api/graph
         run: |
           set -euo pipefail
-          docker run -d --name image-scan-boot -e COOKIE_SECRET=ci-boot-secret-not-for-production-use -e AUTH_TRUSTED_HOST=true -p 127.0.0.1:3001:3001 -e PORT=3001 image-scan:ci
+          docker run -d --name image-scan-boot -p 127.0.0.1:3001:3001 image-scan:ci
+          code=000
           for i in $(seq 1 40); do
             code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3001/api/health || true)
-            if [ "$code" = "200" ]; then echo "healthy"; exit 0; fi
+            if [ "$code" = "200" ]; then break; fi
             sleep 2
           done
-          echo "health check failed: HTTP $code"
-          docker logs image-scan-boot
-          exit 1
+          if [ "$code" != "200" ]; then
+            echo "health check failed: HTTP $code"
+            docker logs image-scan-boot
+            exit 1
+          fi
+          docker exec image-scan-boot bun -e "
+            const { Database } = require('bun:sqlite');
+            const db = new Database('/app/database/sky.db');
+            db.prepare(\"INSERT INTO people (id, first_name, last_name, level, formation, role) VALUES ('smoke-1', 'Smoke', 'Test', 2024, 'ICM', 'user')\").run();
+            db.prepare(\"INSERT INTO sessions (token, person_id, expires_at) VALUES ('smoke-token', 'smoke-1', ?)\").run(Math.floor(Date.now() / 1000) + 3600);
+          "
+          body=$(curl -s -w '\n%{http_code}' -H 'cookie: sky_session=smoke-token' http://127.0.0.1:3001/api/graph)
+          echo "$body" | tail -n 1
+          if [ "$(echo "$body" | tail -n 1)" != "200" ] || ! echo "$body" | grep -q '"prenom":"Smoke"'; then
+            echo "the graph did not return the seeded person"
+            docker logs image-scan-boot
+            exit 1
+          fi
 
       # Exit 1 on a finding, which is the point. A database or registry outage is also a failure
       # here: nothing is behind this run, so an unscanned image is simply reported.
