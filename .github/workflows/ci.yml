@@ -92,6 +92,10 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      # LEAST PRIVILEGE: every `create-github-app-token` step names its `permission-*` inputs.
+      - name: Test that every App token mint names its permissions
+        run: bun .github/scripts/tests/app-token-permissions.test.mjs
+
       # `check` runs paraglide:compile and svelte-kit sync itself, so nothing needs to precede it.
       - name: Type check
         run: bun run check
