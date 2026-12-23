@@ -46,9 +46,9 @@
             <input type="radio" name="choice" value={c.id} bind:group={choice} />
             <Star size={18} />
             <span class="name">{c.lastName} {c.firstName}</span>
-            <span class="promo"
-              >{c.level ? m.common_promo({ level: c.level }) : m.link_promo_unknown()}</span
-            >
+            <span class="promo">
+              {c.level ? m.common_promo({ level: c.level }) : m.link_promo_unknown()}
+            </span>
           </label>
         {/each}
 

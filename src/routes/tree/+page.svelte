@@ -383,12 +383,12 @@
                   {#if a.logo}
                     <img class="chip-logo" src={a.logo} alt="" />
                   {/if}
-                  {a.name}<small
-                    >{a.role}{a.startYear
+                  {a.name}<small>
+                    {a.role}{a.startYear
                       ? ` (${a.startYear}${a.endYear ? `-${a.endYear}` : ''})`
-                      : ''}</small
-                  ></span
-                >
+                      : ''}
+                  </small>
+                </span>
               {/each}
             </div>
           {/if}
