@@ -603,9 +603,10 @@
       transition:fade={{ duration: 150 }}
     >
       <Target size={16} aria-hidden="true" />
-      <span class="chip-depth" aria-live="polite"
-        >{$focusDepth} {$focusDepth > 1 ? m.focus_hops() : m.focus_hop()}</span
-      >
+      <span class="chip-depth" aria-live="polite">
+        {$focusDepth}
+        {$focusDepth > 1 ? m.focus_hops() : m.focus_hop()}
+      </span>
       <button
         onclick={() => ($focusDepth = Math.max(1, $focusDepth - 1))}
         disabled={$focusDepth <= 1}
@@ -691,11 +692,11 @@
                     <li>
                       <button class="link-item" onclick={() => selectResult(other)}>
                         <span class="link-name">{getPersonName(other)}</span>
-                        <span class="link-sub"
-                          >{m.common_promo({ level: other.level || '-' })}{rel.type === 'adoption'
+                        <span class="link-sub">
+                          {m.common_promo({ level: other.level || '-' })}{rel.type === 'adoption'
                             ? ` - ${m.tree_kind_adoption()}`
-                            : ''}</span
-                        >
+                            : ''}
+                        </span>
                       </button>
                     </li>
                   {/if}
@@ -744,11 +745,11 @@
                   {/if}
                   <div class="asso-meta">
                     <span class="asso-n">{asso.name}</span>
-                    <span class="asso-r"
-                      >{asso.role}{asso.startYear
+                    <span class="asso-r">
+                      {asso.role}{asso.startYear
                         ? ` (${asso.startYear}${asso.endYear ? `-${asso.endYear}` : ''})`
-                        : ''}</span
-                    >
+                        : ''}
+                    </span>
                   </div>
                 </div>
               {/each}

@@ -298,12 +298,12 @@
             {m.admin_suggestions_title({ count: suggestions.length })}
           </h2>
           <div class="sugg-bulk">
-            <button class="sugg-btn ignore" disabled={suggBusy} onclick={ignoreAll}
-              >{m.admin_ignore_all()}</button
-            >
-            <button class="sugg-btn merge" disabled={suggBusy} onclick={mergeAll}
-              >{m.admin_merge_all()}</button
-            >
+            <button class="sugg-btn ignore" disabled={suggBusy} onclick={ignoreAll}>
+              {m.admin_ignore_all()}
+            </button>
+            <button class="sugg-btn merge" disabled={suggBusy} onclick={mergeAll}>
+              {m.admin_merge_all()}
+            </button>
           </div>
         </div>
         <p class="sugg-sub">
@@ -313,35 +313,31 @@
           {#each suggestions as s (s.a.id + '|' + s.b.id)}
             <li class="sugg-item">
               <div class="sugg-pair">
-                <span class="sugg-name"
-                  >{s.a.nom.toUpperCase()}
+                <span class="sugg-name">
+                  {s.a.nom.toUpperCase()}
                   {s.a.prenom}
-                  <small
-                    >{formatPromoShort(s.a.level)}{s.a.linked
-                      ? ` · ${m.admin_sugg_account()}`
-                      : ''}</small
-                  ></span
-                >
+                  <small>
+                    {formatPromoShort(s.a.level)}{s.a.linked ? ` · ${m.admin_sugg_account()}` : ''}
+                  </small>
+                </span>
                 <span class="sugg-vs">↔</span>
-                <span class="sugg-name"
-                  >{s.b.nom.toUpperCase()}
+                <span class="sugg-name">
+                  {s.b.nom.toUpperCase()}
                   {s.b.prenom}
-                  <small
-                    >{formatPromoShort(s.b.level)}{s.b.linked
-                      ? ` · ${m.admin_sugg_account()}`
-                      : ''}</small
-                  ></span
-                >
-                <span class="sugg-dist"
-                  >{s.distance === 0
+                  <small>
+                    {formatPromoShort(s.b.level)}{s.b.linked ? ` · ${m.admin_sugg_account()}` : ''}
+                  </small>
+                </span>
+                <span class="sugg-dist">
+                  {s.distance === 0
                     ? m.admin_sugg_identical()
-                    : m.admin_sugg_distance({ distance: s.distance })}</span
-                >
+                    : m.admin_sugg_distance({ distance: s.distance })}
+                </span>
               </div>
               <div class="sugg-actions">
-                <button class="sugg-btn ignore" disabled={suggBusy} onclick={() => ignorePair(s)}
-                  >{m.admin_ignore()}</button
-                >
+                <button class="sugg-btn ignore" disabled={suggBusy} onclick={() => ignorePair(s)}>
+                  {m.admin_ignore()}
+                </button>
                 <button class="sugg-btn merge" disabled={suggBusy} onclick={() => mergePair(s)}>
                   <GitMerge size={14} />
                   {m.admin_merge()}

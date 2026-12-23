@@ -312,14 +312,14 @@
         {#if selectedIds.length > 0}
           <div class="selection-bar" transition:fade>
             <div class="selection-info">
-              <span class="count"
-                >{m.admin_people_selected_count({
+              <span class="count">
+                {m.admin_people_selected_count({
                   count: selectedIds.length,
-                })}</span
-              >
-              <button class="btn-link" onclick={() => (selectedIds = [])}
-                >{m.admin_people_deselect_all()}</button
-              >
+                })}
+              </span>
+              <button class="btn-link" onclick={() => (selectedIds = [])}>
+                {m.admin_people_deselect_all()}
+              </button>
             </div>
             <div class="selection-actions">
               {#if selectedIds.length === 2}
