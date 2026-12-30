@@ -75,6 +75,21 @@
     return members.filter((x) => x.kind === 'parrainage').length < max.parrainage;
   }
 
+  /**
+   * The add-relative modal takes the focus itself when it opens (its search field); when it closes,
+   * the focus returns to the button that opened it.
+   */
+  let addOpener: HTMLElement | null = null;
+  $effect(() => {
+    if (!adding) return;
+    return () => addOpener?.focus?.();
+  });
+
+  function openAdd(role: RelationRole) {
+    addOpener = document.activeElement as HTMLElement | null;
+    adding = role;
+  }
+
   function onAdded() {
     adding = null;
     changed = true;
@@ -95,6 +110,8 @@
 
   /** Escape is "Plus tard" and Tab stays inside the dialog; both scoped to the dialog itself. */
   function onDialogKeydown(e: KeyboardEvent) {
+    // While the add-relative modal is open it owns the keyboard: its own handlers and focus.
+    if (adding) return;
     if (e.key === 'Escape') {
       e.stopPropagation();
       later();
@@ -180,14 +197,14 @@
         {:else}
           {@render group(m.onb_family_parents(), entourage?.parrains ?? [])}
           {#if canAdd('parrain')}
-            <button class="add" onclick={() => (adding = 'parrain')}>
+            <button class="add" onclick={() => openAdd('parrain')}>
               <UserPlus size={16} />
               {m.onb_family_add_parent()}
             </button>
           {/if}
           {@render group(m.onb_family_children(), entourage?.fillots ?? [])}
           {#if canAdd('fillot')}
-            <button class="add" onclick={() => (adding = 'fillot')}>
+            <button class="add" onclick={() => openAdd('fillot')}>
               <UserPlus size={16} />
               {m.onb_family_add_child()}
             </button>

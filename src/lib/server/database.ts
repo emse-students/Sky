@@ -2251,6 +2251,28 @@ function runOutsideSuggestionInputs<T>(database: Database, write: () => T): T {
   }
 }
 
+/**
+ * Upsert a person's wizard state: ONE statement on a table the merge suggestions do not read,
+ * so it runs outside their cache key (a wizard event must not cost the admin a rescan).
+ */
+export function writeOnboardingRow(
+  personId: string,
+  state: { opened: boolean; godparentSeen: boolean; tour: string }
+): void {
+  const database = getDatabase();
+  runOutsideSuggestionInputs(database, () =>
+    database
+      .prepare(
+        `INSERT INTO onboarding (person_id, opened, godparent_seen, tour_state)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(person_id) DO UPDATE SET opened = excluded.opened,
+           godparent_seen = excluded.godparent_seen, tour_state = excluded.tour_state,
+           updated_at = CURRENT_TIMESTAMP`
+      )
+      .run(personId, state.opened ? 1 : 0, state.godparentSeen ? 1 : 0, state.tour)
+  );
+}
+
 /** Every qualifying pair, sorted closest first: the uncached scan behind `getMergeSuggestions`. */
 function computeMergeSuggestions(database: Database): MergeSuggestion[] {
   const people = database

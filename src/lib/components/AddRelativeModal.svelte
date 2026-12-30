@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { fade, scale } from 'svelte/transition';
   import { Search, UserPlus, X, LoaderCircle } from '@lucide/svelte';
   import type { RelationRole, RelationKind } from '#lib/types/graph.js';
@@ -29,6 +30,10 @@
     onClose: () => void;
     onAdded: () => void;
   } = $props();
+
+  let searchInput = $state<HTMLInputElement | null>(null);
+  // The dialog is modal: the focus enters it on its search field, so the keyboard (Escape included) is its own.
+  onMount(() => searchInput?.focus());
 
   let searchTerm = $state('');
   let searchResults: {
@@ -175,6 +180,7 @@
       <Search size={18} class="s-icon" />
       <input
         type="text"
+        bind:this={searchInput}
         placeholder={m.modal_search_placeholder()}
         bind:value={searchTerm}
         oninput={handleSearch}

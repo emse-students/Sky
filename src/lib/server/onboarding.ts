@@ -3,7 +3,7 @@
  * written only through `recordOnboardingEvent`, which applies the shared monotone rule - the
  * client never sends a state, only what happened.
  */
-import { getDatabase } from '#lib/server/database.js';
+import { getDatabase, writeOnboardingRow } from '#lib/server/database.js';
 import {
   INITIAL_ONBOARDING,
   applyOnboardingEvent,
@@ -41,15 +41,7 @@ export function recordOnboardingEvent(personId: string, event: OnboardingEvent):
   const database = getDatabase();
   const next = database.transaction(() => {
     const state = applyOnboardingEvent(getOnboardingState(personId), event);
-    database
-      .prepare(
-        `INSERT INTO onboarding (person_id, opened, godparent_seen, tour_state)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT(person_id) DO UPDATE SET opened = excluded.opened,
-           godparent_seen = excluded.godparent_seen, tour_state = excluded.tour_state,
-           updated_at = CURRENT_TIMESTAMP`
-      )
-      .run(personId, state.opened ? 1 : 0, state.godparentSeen ? 1 : 0, state.tour);
+    writeOnboardingRow(personId, state);
     return state;
   })();
   return next;
