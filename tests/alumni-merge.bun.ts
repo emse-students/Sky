@@ -181,7 +181,7 @@ beforeEach(() => {
   logged.length = 0;
   db().exec(`DELETE FROM sessions; DELETE FROM pending_links; DELETE FROM handoff_redemptions;
              DELETE FROM associations; DELETE FROM relationships; DELETE FROM merge_log;
-             DELETE FROM ignored_merge_pairs; DELETE FROM people;`);
+             DELETE FROM ignored_merge_pairs; DELETE FROM onboarding; DELETE FROM people;`);
   addPerson('godparent', null);
   addPerson('godchild', null);
 });
@@ -399,6 +399,51 @@ describe('the re-key and the star map (the re-check of 2026-11-29)', () => {
     expect(rows('SELECT 1 FROM people WHERE id = ?', 'bea.martin.2020')).toHaveLength(1);
     expect(rows('SELECT target_id FROM relationships')).toEqual([{ target_id: 'bea.martin.2020' }]);
     expect(traceOfDuplicateSubject()).toBe(0);
+  });
+
+  it('makes the wizard state follow the re-key (transfer, slug and erase paths)', async () => {
+    const mark = (id: string) =>
+      db()
+        .prepare(
+          "INSERT INTO onboarding (person_id, opened, tour_state) VALUES (?, 1, 'dismissed')"
+        )
+        .run(id);
+    // Transfer: the duplicate's fiche is re-keyed onto the target subject.
+    seedDuplicateAccount();
+    mark(DUP);
+    expect((await call(await mint())).body).toEqual({ outcome: 'transferred' });
+    expect(rows('SELECT person_id, tour_state FROM onboarding')).toEqual([
+      { person_id: TARGET, tour_state: 'dismissed' },
+    ]);
+  });
+
+  it('makes the wizard state follow a slug re-key (the target subject keys another fiche)', async () => {
+    seedDuplicateAccount();
+    addPerson(TARGET, null);
+    db().prepare('INSERT INTO onboarding (person_id, opened) VALUES (?, 1)').run(DUP);
+    expect((await call(await mint())).body).toEqual({ outcome: 'transferred' });
+    expect(rows('SELECT person_id FROM onboarding')).toEqual([{ person_id: 'bea.martin' }]);
+  });
+
+  it('makes the wizard state follow an erase that keeps a placeholder', async () => {
+    seedDuplicateAccount();
+    link('godparent', DUP);
+    db().prepare('INSERT INTO onboarding (person_id, opened) VALUES (?, 1)').run(DUP);
+    expect((await call(await mint({ mode: 'erase' }))).body).toEqual({ outcome: 'erased' });
+    expect(rows('SELECT person_id FROM onboarding')).toEqual([{ person_id: 'bea.martin' }]);
+  });
+
+  it('drops the duplicate wizard state when its fiche is merged away, keeping the survivor own', async () => {
+    seedDuplicateAccount();
+    addPerson(TARGET, TARGET);
+    db().prepare('INSERT INTO onboarding (person_id, opened) VALUES (?, 1)').run(DUP);
+    db()
+      .prepare("INSERT INTO onboarding (person_id, tour_state) VALUES (?, 'completed')")
+      .run(TARGET);
+    expect((await call(await mint())).body).toEqual({ outcome: 'merged' });
+    expect(rows('SELECT person_id, tour_state FROM onboarding')).toEqual([
+      { person_id: TARGET, tour_state: 'completed' },
+    ]);
   });
 
   it('makes created_by follow the re-key', async () => {

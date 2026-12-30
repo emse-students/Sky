@@ -32,6 +32,33 @@
   --font-space: 'Space Grotesk', sans-serif;
 }
 
+/* ==================== DESIGN TOKENS ====================
+   The ONE set the pages and components read (they used to redeclare hex values, and the home page
+   re-declared `--bg-dark` over the legacy set of utilities.css). Colour, then the radius scale:
+   8px control, 12px card, 18px sheet / bubble, 999px pill. */
+:root {
+  --bg-dark: #05070a;
+  --glass-bg: rgba(10, 15, 30, 0.85);
+  --accent: #3b82f6;
+  --accent-strong: #2563eb;
+  --accent-soft: #60a5fa;
+  --text-main: #f8fafc;
+  --text-dim: #94a3b8;
+  --text-soft: #cbd5e1;
+  --border: rgba(255, 255, 255, 0.1);
+  --surface: #0f172a;
+  --surface-2: #1e293b;
+  --danger: #ef4444;
+  --danger-soft: #f87171;
+  --warning: #fbbf24;
+  --adoption: #a855f7;
+  --nav-height: 72px;
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-sheet: 18px;
+  --radius-pill: 999px;
+}
+
 /* ==================== ORIGINAL STYLES IMPORTED ==================== */
 
 * {

@@ -73,7 +73,7 @@
     align-items: center;
     justify-content: center;
     padding: 2rem;
-    background: radial-gradient(circle at 50% 30%, #1e293b, #05070a 70%);
+    background: radial-gradient(circle at 50% 30%, var(--surface-2), var(--bg-dark) 70%);
     color: #e2e8f0;
   }
   .card {
@@ -86,14 +86,14 @@
     text-align: center;
   }
   :global(.link .icon) {
-    color: #fbbf24;
+    color: var(--warning);
   }
   h1 {
     font-size: 1.5rem;
     margin: 0.75rem 0 0.5rem;
   }
   .sub {
-    color: #94a3b8;
+    color: var(--text-dim);
     line-height: 1.5;
     margin: 0 0 1.5rem;
     font-size: 0.95rem;
@@ -130,11 +130,11 @@
     background: rgba(255, 255, 255, 0.05);
   }
   .option.active {
-    border-color: #fbbf24;
+    border-color: var(--warning);
     background: rgba(251, 191, 36, 0.08);
   }
   .option input {
-    accent-color: #fbbf24;
+    accent-color: var(--warning);
   }
   .option .name {
     flex: 1;
@@ -142,7 +142,7 @@
   }
   .option .promo {
     font-size: 0.8rem;
-    color: #94a3b8;
+    color: var(--text-dim);
   }
   .option.new {
     border-style: dashed;

@@ -126,7 +126,7 @@
   .dialog {
     width: 100%;
     max-width: 420px;
-    background: #0f172a;
+    background: var(--surface);
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 16px;
     padding: 1.5rem;
@@ -135,11 +135,11 @@
   h2 {
     margin: 0 0 0.75rem;
     font-size: 1.1rem;
-    color: #f8fafc;
+    color: var(--text-main);
   }
   .message {
     margin: 0 0 1.5rem;
-    color: #cbd5e1;
+    color: var(--text-soft);
     font-size: 0.95rem;
     line-height: 1.5;
     white-space: pre-line;
@@ -150,7 +150,7 @@
     gap: 10px;
   }
   .primary {
-    background: #3b82f6;
+    background: var(--accent);
     color: white;
     border: none;
     padding: 10px 18px;
@@ -159,7 +159,7 @@
     cursor: pointer;
   }
   .primary:hover {
-    background: #2563eb;
+    background: var(--accent-strong);
   }
   .primary.danger {
     background: #dc2626;
@@ -170,7 +170,7 @@
   .ghost {
     background: transparent;
     border: 1px solid rgba(255, 255, 255, 0.15);
-    color: #cbd5e1;
+    color: var(--text-soft);
     padding: 10px 18px;
     border-radius: 8px;
     cursor: pointer;

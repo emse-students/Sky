@@ -52,9 +52,11 @@
   } from '@lucide/svelte';
   import BioMarkdown from '#lib/components/BioMarkdown.svelte';
   import LocaleSwitcher from '#lib/components/LocaleSwitcher.svelte';
+  import OnboardingHost from '#lib/components/OnboardingHost.svelte';
   import Seo from '#lib/components/Seo.svelte';
   import { institutionNode, siteNode } from '#lib/seo.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { onMediaError } from '#lib/utils/mediaError.js';
   import type { CanariProfileResponse } from '#lib/types/graph.js';
 
   // UI State
@@ -380,6 +382,10 @@
     {/if}
   {/key}
   <p class="sr-only" aria-live="polite">{mapSummary}</p>
+  <!-- First-login wizard and its reminder; a Canari-handoff session may change nothing. -->
+  {#if user && !user.viaHandoff && !isLoading}
+    <OnboardingHost {user} />
+  {/if}
   {#if showMapChrome && chromeVisible}
     <MapControls
       onMe={user?.id && peopleMap.has(user.id) ? goToMyProfile : undefined}
@@ -418,9 +424,7 @@
             src="/sky.png"
             alt="Sky"
             class="logo"
-            onerror={(e) => {
-              (e.currentTarget as HTMLElement).style.display = 'none';
-            }}
+            {@attach onMediaError((img) => (img.style.display = 'none'))}
           />
         </div>
         <span class="brand-text">SKY</span>
@@ -479,7 +483,7 @@
                       <img
                         src={getAvatarUrl(result.id)}
                         alt=""
-                        onerror={() => handleImageError(result.id)}
+                        {@attach onMediaError(() => handleImageError(result.id))}
                       />
                     {/if}
                   </div>
@@ -523,10 +527,9 @@
                 <img
                   src={getAvatarUrl(user?.id)}
                   alt=""
-                  onerror={(e) => {
-                    (e.currentTarget as HTMLImageElement).src =
-                      `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || 'U')}&background=random`;
-                  }}
+                  {@attach onMediaError((img) => {
+                    img.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(user?.name || 'U')}&background=random`;
+                  })}
                 />
               </div>
               <span class="user-label">
@@ -645,7 +648,7 @@
             <img
               src={getAvatarUrl(currentProfile.id)}
               alt=""
-              onerror={() => handleImageError(currentProfile.id)}
+              {@attach onMediaError(() => handleImageError(currentProfile.id))}
             />
           {/if}
         </div>
@@ -766,9 +769,7 @@
         <img
           src="/sky.png"
           alt="Sky"
-          onerror={(e) => {
-            (e.currentTarget as HTMLElement).style.display = 'none';
-          }}
+          {@attach onMediaError((img) => (img.style.display = 'none'))}
         />
       </div>
       <h1 class="login-title">SKY</h1>
@@ -781,16 +782,6 @@
 {/if}
 
 <style>
-  :root {
-    --bg-dark: #05070a;
-    --glass-bg: rgba(10, 15, 30, 0.85);
-    --accent: #3b82f6;
-    --text-main: #f8fafc;
-    --text-dim: #94a3b8;
-    --border: rgba(255, 255, 255, 0.1);
-    --nav-height: 72px;
-  }
-
   .nav-glass {
     position: fixed;
     top: 0;
@@ -824,17 +815,17 @@
     gap: 12px;
     text-decoration: none;
   }
+  /* The logo is already a rounded purple tile: it is drawn as itself, at its own corner radius.
+     It used to sit inside an accent-blue box, which showed as a blue frame around the purple. */
   .logo-wrapper {
     width: 40px;
     height: 40px;
-    background: var(--accent);
-    border-radius: 10px;
     display: flex;
-    align-items: center;
-    justify-content: center;
   }
   .logo {
-    height: 28px;
+    width: 100%;
+    height: 100%;
+    border-radius: 22%;
   }
   .brand-text {
     font-family: 'Orbitron', sans-serif;
@@ -898,7 +889,7 @@
     top: 52px;
     left: 0;
     right: 0;
-    background: #0f172a;
+    background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 16px;
     overflow: hidden;
@@ -995,7 +986,7 @@
     top: calc(100% + 6px);
     right: 0;
     width: 200px;
-    background: #1e293b;
+    background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 6px;
@@ -1034,7 +1025,7 @@
     background: rgba(255, 255, 255, 0.05);
   }
   .menu-item.logout {
-    color: #f87171;
+    color: var(--danger-soft);
   }
   .menu-divider {
     height: 1px;
@@ -1215,7 +1206,7 @@
     z-index: 800;
     max-width: calc(100vw - 160px);
     padding: 10px 16px;
-    background: #0f172a;
+    background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 12px;
     color: var(--text-main);
@@ -1274,7 +1265,7 @@
     bottom: 0.75rem;
     z-index: 20;
     font-size: 0.8rem;
-    color: #94a3b8;
+    color: var(--text-dim);
     text-decoration: none;
   }
 
@@ -1352,15 +1343,12 @@
   .login-logo {
     width: 72px;
     height: 72px;
-    border-radius: 18px;
-    background: var(--accent);
-    display: flex;
-    align-items: center;
-    justify-content: center;
     margin-bottom: 8px;
   }
   .login-logo img {
-    height: 44px;
+    width: 100%;
+    height: 100%;
+    border-radius: 22%;
   }
   .login-title {
     margin: 0;
@@ -1395,7 +1383,7 @@
     transition: background 0.2s;
   }
   .login-cta:hover {
-    background: #2563eb;
+    background: var(--accent-strong);
   }
   .login-note {
     margin: 4px 0 0;
@@ -1501,7 +1489,7 @@
       left: 0;
       right: 0;
       height: var(--nav-height);
-      background: #0f172a;
+      background: var(--surface);
     }
     .nav-glass.phone.searching .nav-content {
       padding: 0 12px;

@@ -30,6 +30,7 @@ disagree, the code wins and the page is a bug.
 | [identity-model.md](identity-model.md)           | Placeholder vs account records, login linking, relink/unlink/merge                          |
 | [data-model.md](data-model.md)                   | SQLite schema, FTS, `positions.json`                                                        |
 | [godparent-graph.md](godparent-graph.md)         | Relations, the 1/1/3/2 rules, cycles, families, the entourage editor, layout                |
+| [onboarding.md](onboarding.md)                   | The first-login wizard: steps, the reminder rule, storage, endpoint                         |
 | [ui-audit.md](ui-audit.md)                       | The 2026-09-25 UI audit: every row shipped, the Mi 9T reading still owed                    |
 | [matching-and-search.md](matching-and-search.md) | Tolerant name matching and search ranking                                                   |
 | [frontend.md](frontend.md)                       | Stores, canvas rendering, focus mode, the profile panel, i18n                               |

@@ -143,6 +143,21 @@ CREATE TABLE IF NOT EXISTS handoff_redemptions (
 );
 
 -- ============================================
+-- ONBOARDING TABLE
+-- The first-login wizard's state, per account (docs/wiki/onboarding.md). The statement is the same
+-- text as ONBOARDING_DDL (src/lib/server/onboarding-schema.ts), which getDatabase() runs on an
+-- existing database; tests/onboarding.bun.ts fails when the two drift.
+-- ============================================
+CREATE TABLE IF NOT EXISTS onboarding (
+  person_id TEXT PRIMARY KEY,
+  opened INTEGER NOT NULL DEFAULT 0,
+  godparent_seen INTEGER NOT NULL DEFAULT 0,
+  tour_state TEXT NOT NULL DEFAULT 'pending',
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+);
+
+-- ============================================
 -- PENDING_LINKS TABLE
 -- SSO identities awaiting a link choice (ambiguous login -> /auth/link screen).
 -- ============================================

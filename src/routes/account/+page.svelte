@@ -127,8 +127,8 @@
 <style>
   .account-layout {
     min-height: 100vh;
-    background: #05070a;
-    color: #f8fafc;
+    background: var(--bg-dark);
+    color: var(--text-main);
   }
   .account-header {
     position: sticky;
@@ -147,6 +147,18 @@
     text-align: center;
     font-size: 22px;
   }
+  /* On a phone the three cells (back, title, language) do not fit at 40 px of padding: the title
+     wrapped on three lines and the language select ran past the edge. */
+  @media (max-width: 600px) {
+    .account-header {
+      padding: 12px 16px;
+      gap: 8px;
+    }
+    .account-header h1 {
+      font-size: 1.05rem;
+      min-width: 0;
+    }
+  }
   .btn-back {
     display: flex;
     align-items: center;
@@ -155,7 +167,7 @@
     border-radius: 8px;
     border: none;
     background: transparent;
-    color: #94a3b8;
+    color: var(--text-dim);
     cursor: pointer;
   }
   .btn-back:hover {
@@ -175,7 +187,7 @@
   }
   .current {
     line-height: 1.6;
-    color: #cbd5e1;
+    color: var(--text-soft);
     margin-bottom: 24px;
   }
   .current strong {
@@ -208,7 +220,7 @@
     font-size: 15px;
   }
   .hint {
-    color: #94a3b8;
+    color: var(--text-dim);
     font-size: 13px;
     margin: 0 0 10px;
   }
@@ -238,7 +250,7 @@
     background: rgba(255, 255, 255, 0.07);
   }
   .candidate.chosen {
-    border-color: #3b82f6;
+    border-color: var(--accent);
     background: rgba(59, 130, 246, 0.12);
   }
   .cand-name {
@@ -246,7 +258,7 @@
     font-weight: 600;
   }
   .cand-promo {
-    color: #94a3b8;
+    color: var(--text-dim);
     font-size: 13px;
   }
   .empty {
@@ -263,13 +275,13 @@
     padding: 14px;
     border: none;
     border-radius: 10px;
-    background: #3b82f6;
+    background: var(--accent);
     color: white;
     font-weight: 600;
     font-size: 15px;
     cursor: pointer;
   }
   .btn-relink:hover {
-    background: #2563eb;
+    background: var(--accent-strong);
   }
 </style>

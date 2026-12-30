@@ -87,12 +87,12 @@
 
   p,
   li {
-    color: #94a3b8;
+    color: var(--text-dim);
     margin: 0 0 0.5rem;
   }
 
   .intro {
-    color: #cbd5e1;
+    color: var(--text-soft);
   }
 
   ul {

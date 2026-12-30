@@ -191,6 +191,22 @@ describe('the cache is real, and keyed on the inputs only', () => {
   });
 });
 
+describe('a wizard event is not an input of the suggestions', () => {
+  it('keeps the cache through onboarding writes', async () => {
+    add('a', 'Jean', 'Dupont', 2020, null);
+    add('b', 'Jean', 'Dupond', 2020, null);
+    database.getMergeSuggestions();
+    const onboarding = await import('#lib/server/onboarding.js');
+    expect(
+      scansDuring(() => {
+        onboarding.recordOnboardingEvent('a', 'opened');
+        onboarding.recordOnboardingEvent('a', 'godparent_seen');
+        database.getMergeSuggestions();
+      })
+    ).toBe(0);
+  });
+});
+
 describe('the scan is bounded by the length window, not the roster squared', () => {
   it('visits exactly the pairs within the tolerance of each other, a fraction of n(n-1)/2', () => {
     // Names of spread-out lengths: 1200 people, lengths 6..~30.

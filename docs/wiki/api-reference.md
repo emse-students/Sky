@@ -39,6 +39,13 @@ duplicate `newPerson`, `409 { error, code }` on a `RelationError`, or
 | DELETE | `/api/relatives/[id]` | ICM (same-family / admin) | Delete a placeholder                         |
 | GET    | `/api/canari/[id]`    | ICM                       | Proxied Canari profile (bio, clubs)          |
 
+## Onboarding
+
+| Endpoint               | Auth                        | Shape                                                                                                                                                                      |
+| ---------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/onboarding`  | session                     | `{ opened, godparentSeen, tour, autoOpen, reminder }`                                                                                                                      |
+| `POST /api/onboarding` | session (not a handoff one) | body `{ event: "opened" \| "godparent_seen" \| "tour_completed" \| "tour_dismissed" }`, answers the same shape; 400 on any other body. See [onboarding.md](onboarding.md). |
+
 ## Admin
 
 All require `requireAdmin` (403 otherwise).

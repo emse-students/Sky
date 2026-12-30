@@ -35,7 +35,7 @@
 
 <style>
   .bio-markdown {
-    color: #cbd5e1;
+    color: var(--text-soft);
   }
   .bio-markdown :global(p) {
     margin: 0 0 0.6em;
@@ -45,7 +45,7 @@
     margin-bottom: 0;
   }
   .bio-markdown :global(a) {
-    color: #60a5fa;
+    color: var(--accent-soft);
     text-decoration: underline;
     word-break: break-word;
   }
@@ -98,7 +98,7 @@
     border-left: 3px solid rgba(255, 255, 255, 0.2);
     margin: 0 0 0.6em;
     padding-left: 0.8em;
-    color: #cbd5e1;
+    color: var(--text-soft);
   }
   .bio-markdown :global(img) {
     max-width: 100%;

@@ -16,6 +16,7 @@ import {
   personMatchScore,
 } from '#lib/utils/format.js';
 import { Coalescer } from '#lib/server/coalescer.js';
+import { ONBOARDING_DDL } from '#lib/server/onboarding-schema.js';
 import { layoutOffThread } from '#lib/server/positions-runner.js';
 import { m } from '#lib/paraglide/messages.js';
 
@@ -150,6 +151,11 @@ export function getDatabase(): Database {
       opened.exec(PEOPLE_NAME_ORDER_INDEX_SQL);
 
       markHandoffSessions(opened);
+
+      // The first-login wizard's state, one row per account (docs/wiki/onboarding.md); created
+      // lazily like the tables above, and the row dies with its person.
+      opened.exec(ONBOARDING_DDL);
+
       ensureOneLinkPerPair(opened);
     } catch (error) {
       console.error(
@@ -517,6 +523,10 @@ export function mergePeople(
       .prepare('UPDATE associations SET person_id = ? WHERE person_id = ?')
       .run(targetId, sourceId);
 
+    // 2c. The source's wizard state goes with it, explicitly: the cascade would delete it too, but
+    // a row removed by a cascade is counted by `changes`, and the check below wants exactly one.
+    database.prepare('DELETE FROM onboarding WHERE person_id = ?').run(sourceId);
+
     // 3. Delete the source person. Exactly one fiche goes, or the whole merge rolls back: a
     // log row for a fiche that never existed would be a record of nothing.
     const removed = database.prepare('DELETE FROM people WHERE id = ?').run(sourceId);
@@ -595,6 +605,8 @@ function rekeyPerson(oldId: string, newId: string): void {
   database.prepare('UPDATE relationships SET target_id = ? WHERE target_id = ?').run(newId, oldId);
   database.prepare('UPDATE associations SET person_id = ? WHERE person_id = ?').run(newId, oldId);
   database.prepare('UPDATE sessions SET person_id = ? WHERE person_id = ?').run(newId, oldId);
+  // The wizard's state belongs to the fiche: it follows the re-key (its foreign key has no ON UPDATE).
+  database.prepare('UPDATE onboarding SET person_id = ? WHERE person_id = ?').run(newId, oldId);
   database.prepare('UPDATE people SET created_by = ? WHERE created_by = ?').run(newId, oldId);
   // The pair stays canonical (a_id < b_id).
   database
@@ -627,8 +639,12 @@ export type AlumniMergeOutcome = 'absent' | 'transferred' | 'merged' | 'erased';
  * in none, so a new table is classified before it can be forgotten by a merge.
  */
 export const ALUMNI_MERGE_TABLES = {
-  /** Moved onto the target (or kept on the record, which becomes the target's). */
-  transferred: ['people', 'relationships', 'associations'],
+  /**
+   * Moved onto the target (or kept on the record, which becomes the target's). `onboarding`
+   * follows its fiche through `rekeyPerson`; when the duplicate's fiche is merged away, its row
+   * goes with it by the cascade and the survivor keeps its own.
+   */
+  transferred: ['people', 'relationships', 'associations', 'onboarding'],
   /** Rows naming the duplicate are deleted. */
   erased: ['sessions', 'pending_links', 'handoff_redemptions', 'ignored_merge_pairs'],
   /** The record that a merge happened (`merge_log`, ids only): appended, its ids following a re-keyed fiche. */
@@ -2233,6 +2249,28 @@ function runOutsideSuggestionInputs<T>(database: Database, write: () => T): T {
     }
     outsideChanges.count += delta;
   }
+}
+
+/**
+ * Upsert a person's wizard state: ONE statement on a table the merge suggestions do not read,
+ * so it runs outside their cache key (a wizard event must not cost the admin a rescan).
+ */
+export function writeOnboardingRow(
+  personId: string,
+  state: { opened: boolean; godparentSeen: boolean; tour: string }
+): void {
+  const database = getDatabase();
+  runOutsideSuggestionInputs(database, () =>
+    database
+      .prepare(
+        `INSERT INTO onboarding (person_id, opened, godparent_seen, tour_state)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(person_id) DO UPDATE SET opened = excluded.opened,
+           godparent_seen = excluded.godparent_seen, tour_state = excluded.tour_state,
+           updated_at = CURRENT_TIMESTAMP`
+      )
+      .run(personId, state.opened ? 1 : 0, state.godparentSeen ? 1 : 0, state.tour)
+  );
 }
 
 /** Every qualifying pair, sorted closest first: the uncached scan behind `getMergeSuggestions`. */
