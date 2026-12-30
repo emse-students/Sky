@@ -45,7 +45,8 @@ All require `requireAdmin` (403 otherwise).
 
 | Method | Path                           | Purpose                                                                                                                        |
 | ------ | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| GET    | `/api/admin/people`            | List people (admin view)                                                                                                       |
+| GET    | `/api/admin/people`            | One keyset page of the admin list: `?q=&limit=(100, max 500)&after=<cursor>` -> `{ people, total, matched, nextCursor }`       |
+| GET    | `/api/admin/stats`             | Dashboard counters `{ people, relationships }` (two COUNTs)                                                                    |
 | POST   | `/api/admin/people`            | Create a person                                                                                                                |
 | PUT    | `/api/admin/people/[id]`       | Update a person                                                                                                                |
 | PATCH  | `/api/admin/people/[id]`       | Partial update (e.g. role, link/unlink)                                                                                        |

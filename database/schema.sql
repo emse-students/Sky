@@ -40,6 +40,8 @@ CREATE TABLE IF NOT EXISTS people (
 CREATE INDEX IF NOT EXISTS idx_people_level ON people(level);
 CREATE INDEX IF NOT EXISTS idx_people_last_name ON people(last_name);
 CREATE INDEX IF NOT EXISTS idx_people_first_name ON people(first_name);
+-- The administration list's keyset order (last_name, first_name, id): read straight off the index.
+CREATE INDEX IF NOT EXISTS idx_people_name_order ON people(last_name, first_name, id);
 -- One Authentik account per record (NULLs are not constrained by UNIQUE).
 CREATE UNIQUE INDEX IF NOT EXISTS idx_people_auth_sub ON people(auth_sub) WHERE auth_sub IS NOT NULL;
 

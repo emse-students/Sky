@@ -151,20 +151,14 @@
     }
   }
 
-  /** Load the counters (people, godparent links). */
+  /** Load the counters (people, godparent links): two COUNTs server-side, no rows shipped. */
   async function loadStats() {
     try {
-      const [peopleRes, relRes] = await Promise.all([
-        fetch('/api/admin/people'),
-        fetch('/api/relationships'),
-      ]);
-      if (peopleRes.ok) {
-        const people = await peopleRes.json();
-        stats.people = Array.isArray(people) ? people.length : 0;
-      }
-      if (relRes.ok) {
-        const rels = await relRes.json();
-        stats.relationships = Array.isArray(rels) ? rels.length : 0;
+      const res = await fetch('/api/admin/stats');
+      if (res.ok) {
+        const counts = (await res.json()) as { people: number; relationships: number };
+        stats.people = counts.people;
+        stats.relationships = counts.relationships;
       }
     } catch (e) {
       console.error('[Admin] stats error', e);

@@ -363,6 +363,7 @@ describe('the re-key and the star map (the re-check of 2026-11-29)', () => {
     fs.rmSync(positionsFile(), { force: true });
 
     expect((await call(await mint())).body).toEqual({ outcome: 'transferred' });
+    await database.positionsSettled(); // the layout runs on a worker, after the answer
 
     expect(positioned()).toContain(TARGET);
     expect(positioned()).not.toContain(DUP);
@@ -371,6 +372,7 @@ describe('the re-key and the star map (the re-check of 2026-11-29)', () => {
   it('does not recompute on absent', async () => {
     fs.rmSync(positionsFile(), { force: true });
     expect((await call(await mint())).body).toEqual({ outcome: 'absent' });
+    await database.positionsSettled();
     expect(fs.existsSync(positionsFile())).toBe(false);
   });
 

@@ -1,14 +1,37 @@
 import type { RequestHandler } from './$types';
-import { getDatabase, recalculatePositions, getAllPeopleAdmin } from '#lib/server/database.js';
+import {
+  getDatabase,
+  recalculatePositions,
+  listPeopleAdmin,
+  InvalidCursorError,
+} from '#lib/server/database.js';
 import { isValidPromo, MIN_PROMO } from '#lib/server/promo.js';
 import { formatFirstName, formatLastName } from '#lib/utils/format.js';
 import { requireAdmin } from '#lib/server/guards.js';
 import { m } from '#lib/paraglide/messages.js';
 
-/** Enriched list (role, account link status) for administration. */
-export const GET: RequestHandler = ({ locals }) => {
+/**
+ * One keyset page of the enriched list (role, account link status) for administration.
+ * Query: `q` (search), `limit` (default 100, max 500), `after` (the previous page's `nextCursor`).
+ * Answer: `{ people, total, matched, nextCursor }`.
+ */
+export const GET: RequestHandler = ({ locals, url }) => {
   requireAdmin(locals);
-  return Response.json(getAllPeopleAdmin());
+  const limitParam = url.searchParams.get('limit');
+  try {
+    return Response.json(
+      listPeopleAdmin({
+        search: url.searchParams.get('q') ?? '',
+        limit: limitParam === null ? undefined : Number(limitParam),
+        after: url.searchParams.get('after'),
+      })
+    );
+  } catch (error) {
+    if (error instanceof InvalidCursorError) {
+      return Response.json({ error: 'invalid cursor' }, { status: 400 });
+    }
+    throw error;
+  }
 };
 
 export const POST: RequestHandler = async ({ request, locals }) => {

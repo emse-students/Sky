@@ -24,7 +24,10 @@ loaded and Bun could not (oven-sh/bun#4290). The driver is now `bun:sqlite` - a 
 builtin - so those same scripts can no longer run under Node at all. The graph layout
 is TypeScript in-process (`positions.ts`), so there is no Python dependency at runtime.
 
-`bun run build` is `bun --bun vite build`, and the `--bun` is load-bearing: Bun honours
+`bun run build` is `bun --bun vite build` followed by `bun build src/lib/server/positions-worker.ts
+--target=bun --outfile=build/positions-worker.js`: the layout worker is a bundled file next to the
+server (the runtime image holds no `src/`), loaded from `build/` when `NODE_ENV=production`.
+The first half of the line, and the `--bun` is load-bearing: Bun honours
 a bin's node shebang, so a plain `vite build` runs Vite under Node and SSR then fails to
 resolve `bun:sqlite` with `ERR_UNSUPPORTED_ESM_URL_SCHEME`.
 

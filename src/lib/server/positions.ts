@@ -28,6 +28,21 @@ export interface Point {
   y: number;
 }
 
+/** Families already drawn, by signature (see `layoutGraph`). Owned by the caller, one per process. */
+export type FamilyCache = Map<string, Family>;
+
+/**
+ * What a family's drawing depends on, in full: its people in discovery order and ITS links exactly
+ * as they were fed to the graph - same order, same direction. ForceAtlas2 and the rescale read
+ * `graph.neighbors` (insertion order), and a reversed or reordered link changes that order, hence
+ * (in floating point) the drawing. Equal signatures therefore give a byte-identical drawing, so a
+ * cache hit is provably the cold run's answer. A cosmetic difference (a link re-added reversed)
+ * only costs a redraw, never a wrong drawing.
+ */
+function familySignature(comp: string[], links: [string, string][]): string {
+  return `${comp.join('\u0000')}\u0001${links.map(([a, b]) => `${a}>${b}`).join('\u0000')}`;
+}
+
 /** Desired distance between two linked stars after normalization. */
 const TARGET_EDGE_LENGTH = 180;
 
@@ -35,7 +50,11 @@ const TARGET_EDGE_LENGTH = 180;
  * Compute a position for every node. `edges` are undirected pairs; unknown
  * endpoints and self-loops are ignored. Returns an empty map for an empty graph.
  */
-export function layoutGraph(nodeIds: string[], edges: [string, string][]): Record<string, Point> {
+export function layoutGraph(
+  nodeIds: string[],
+  edges: [string, string][],
+  cache?: FamilyCache
+): Record<string, Point> {
   const graph = new Graph({
     type: 'undirected',
     multi: false,
@@ -46,12 +65,15 @@ export function layoutGraph(nodeIds: string[], edges: [string, string][]): Recor
       graph.addNode(id);
     }
   }
+  /** The links the graph actually took, in the order and direction it took them. */
+  const accepted: [string, string][] = [];
   for (const [a, b] of edges) {
     if (a === b || !graph.hasNode(a) || !graph.hasNode(b)) {
       continue;
     }
     if (!graph.hasEdge(a, b)) {
       graph.addUndirectedEdge(a, b);
+      accepted.push([a, b]);
     }
   }
 
@@ -63,7 +85,31 @@ export function layoutGraph(nodeIds: string[], edges: [string, string][]): Recor
   const connected = components.filter((c) => c.length >= 2);
   const isolated = components.filter((c) => c.length === 1).map((c) => c[0]);
 
-  const laidOut = connected.map((comp) => layoutComponent(graph, comp));
+  // Each family is laid out on its own and the result depends on ITS nodes and links only (the
+  // component's first node is its smallest id, the node list being id-ordered), so a family whose
+  // signature is unchanged keeps its drawing: only the packing below sees the whole sky. A run
+  // keeps the families it just met and forgets the others, so the cache never outgrows the sky.
+  const kept: FamilyCache = new Map();
+  let reused = 0;
+  const familyOf = new Map<string, number>();
+  connected.forEach((comp, i) => comp.forEach((n) => familyOf.set(n, i)));
+  const linksOf: [string, string][][] = connected.map(() => []);
+  for (const link of accepted) linksOf[familyOf.get(link[0])!].push(link);
+  const laidOut = connected.map((comp, i) => {
+    const signature = familySignature(comp, linksOf[i]);
+    const known = cache?.get(signature);
+    if (known) reused += 1;
+    const family = known ?? layoutComponent(graph, comp);
+    kept.set(signature, family);
+    return family;
+  });
+  if (cache) {
+    cache.clear();
+    for (const [k, v] of kept) cache.set(k, v);
+    console.debug(
+      `[Positions] ${connected.length} families, reused ${reused} (cache holds ${cache.size})`
+    );
+  }
 
   const { positions, near } = packFamilies(laidOut);
   return { ...positions, ...sowLoneStars(isolated, positions, near) };

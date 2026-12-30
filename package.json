@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "bun --bun vite dev",
-    "build": "bun --bun vite build",
+    "build": "bun --bun vite build && bun build src/lib/server/positions-worker.ts --target=bun --outfile=build/positions-worker.js",
     "preview": "bun --bun vite preview",
     "prepare": "bun --bun husky",
     "paraglide:compile": "paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide",
@@ -25,7 +25,7 @@
     "db:check": "bun scripts/check-db-integrity.js",
     "package": "bun run build && bun ./scripts/pack-bun.js",
     "test": "vitest run",
-    "test:db": "bun test ./tests/merge-log.bun.ts && bun test ./tests/handoff.bun.ts && bun test ./tests/relationships.bun.ts && bun test ./tests/alumni-merge.bun.ts && bun test ./tests/merge-suggestions.bun.ts && bun test ./tests/login.bun.ts && bun test ./tests/admin-import.bun.ts"
+    "test:db": "bun test ./tests/merge-log.bun.ts && bun test ./tests/handoff.bun.ts && bun test ./tests/relationships.bun.ts && bun test ./tests/alumni-merge.bun.ts && bun test ./tests/merge-suggestions.bun.ts && bun test ./tests/login.bun.ts && bun test ./tests/admin-import.bun.ts && bun test ./tests/positions-job.bun.ts && bun test ./tests/admin-people.bun.ts"
   },
   "dependencies": {
     "@fontsource/orbitron": "^5.3.1",
