@@ -29,7 +29,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    color: #94a3b8;
+    color: var(--text-dim);
   }
   select {
     background: transparent;
@@ -41,7 +41,7 @@
     cursor: pointer;
   }
   select option {
-    background: #0f172a;
+    background: var(--surface);
     color: #e2e8f0;
   }
 </style>

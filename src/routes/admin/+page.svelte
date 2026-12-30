@@ -423,20 +423,20 @@
     justify-content: center;
     min-height: 80vh;
     gap: 1rem;
-    color: #94a3b8;
+    color: var(--text-dim);
   }
   .admin {
     max-width: 1000px;
     margin: 0 auto;
     padding: 2.5rem 1.5rem;
-    color: #f8fafc;
+    color: var(--text-main);
   }
   header h1 {
     font-size: 2rem;
     margin: 0 0 0.4rem;
   }
   header p {
-    color: #94a3b8;
+    color: var(--text-dim);
     margin: 0 0 2rem;
   }
   .flash {
@@ -451,7 +451,7 @@
   }
   .flash.error {
     background: rgba(239, 68, 68, 0.12);
-    color: #f87171;
+    color: var(--danger-soft);
   }
   .stats {
     display: grid;
@@ -469,14 +469,14 @@
     padding: 1.25rem 1.5rem;
   }
   .stat :global(svg) {
-    color: #3b82f6;
+    color: var(--accent);
   }
   .num {
     font-size: 1.8rem;
     font-weight: 700;
   }
   .lbl {
-    color: #94a3b8;
+    color: var(--text-dim);
     font-size: 0.85rem;
   }
   .primary-card {
@@ -489,15 +489,15 @@
     border: 1px solid rgba(59, 130, 246, 0.4);
     border-radius: 16px;
     padding: 1.5rem;
-    color: #f8fafc;
+    color: var(--text-main);
     cursor: pointer;
     transition: border-color 0.2s;
   }
   .primary-card:hover {
-    border-color: #3b82f6;
+    border-color: var(--accent);
   }
   .primary-card :global(svg) {
-    color: #3b82f6;
+    color: var(--accent);
     flex-shrink: 0;
   }
   .pc-text {
@@ -511,7 +511,7 @@
     font-weight: 700;
   }
   .pc-sub {
-    color: #94a3b8;
+    color: var(--text-dim);
     font-size: 0.9rem;
   }
   .section {
@@ -540,7 +540,7 @@
     font-size: 1rem;
   }
   .tool p {
-    color: #94a3b8;
+    color: var(--text-dim);
     font-size: 0.85rem;
     margin: 0 0 1rem;
     min-height: 2.4em;
@@ -550,7 +550,7 @@
     text-align: center;
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.12);
-    color: #f8fafc;
+    color: var(--text-main);
     padding: 0.6rem 1rem;
     border-radius: 8px;
     font-weight: 600;
@@ -586,7 +586,7 @@
     gap: 8px;
     margin: 0;
     font-size: 1.05rem;
-    color: #fbbf24;
+    color: var(--warning);
   }
   .sugg-bulk {
     display: flex;
@@ -595,7 +595,7 @@
   .sugg-sub {
     margin: 6px 0 14px;
     font-size: 0.85rem;
-    color: #cbd5e1;
+    color: var(--text-soft);
   }
   .sugg-list {
     list-style: none;
@@ -625,22 +625,22 @@
   }
   .sugg-name {
     font-weight: 600;
-    color: #f8fafc;
+    color: var(--text-main);
   }
   .sugg-name small {
     margin-left: 4px;
     font-weight: 400;
-    color: #94a3b8;
+    color: var(--text-dim);
   }
   .sugg-vs {
-    color: #fbbf24;
+    color: var(--warning);
   }
   .sugg-dist {
     font-size: 0.75rem;
     padding: 2px 8px;
     border-radius: 99px;
     background: rgba(251, 191, 36, 0.15);
-    color: #fbbf24;
+    color: var(--warning);
   }
   .sugg-actions {
     display: flex;
@@ -664,13 +664,13 @@
   .sugg-btn.ignore {
     background: transparent;
     border-color: rgba(255, 255, 255, 0.15);
-    color: #94a3b8;
+    color: var(--text-dim);
   }
   .sugg-btn.ignore:hover:not(:disabled) {
     color: white;
   }
   .sugg-btn.merge {
-    background: #fbbf24;
+    background: var(--warning);
     color: #1a1206;
   }
   .sugg-btn.merge:hover:not(:disabled) {

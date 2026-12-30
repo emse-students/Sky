@@ -83,6 +83,12 @@ queried by nothing. See [matching-and-search.md](matching-and-search.md).
 Note that the primary user-facing search does not rely on FTS; it uses the
 tolerant scorer in `format.ts` (see [matching-and-search.md](matching-and-search.md)).
 
+### `onboarding`
+
+`onboarding(person_id PK, opened, godparent_seen, tour_state, updated_at)`, one row per account
+that touched the first-login wizard, `ON DELETE CASCADE` from `people`. Created lazily in
+`getDatabase()`. See [onboarding.md](onboarding.md).
+
 ### `ignored_merge_pairs`
 
 Created lazily in `getDatabase()` (no migration needed):

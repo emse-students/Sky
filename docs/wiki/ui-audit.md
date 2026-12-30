@@ -71,3 +71,16 @@ chip. Owed on the Mi 9T: the numbers above as rendered, and the toggle on a real
 What already meets the bar: the landing page (one clear action, one sentence of context), the search
 itself (fuzzy, finds "MARTINS" for "martin"), and the person sheet's CONTENT (associations with logo
 and role).
+
+## Review of every page (2026-12-30)
+
+Same visual identity, no restyle. Fixed: the **logo** sat in an accent-blue box and read as a blue
+frame around the purple tile - it is now drawn as itself, at its own corner radius (header and
+landing); the tree's **edit / delete buttons covered the name** of a filled card on a phone (they
+are now in the card's row); the **account header** wrapped its title on three lines and pushed the
+language select past the edge at 393 px; **one token set** (`:root` in `app.css`: colours, the
+8 / 12 / 18 / 999 px radii) replaces raw hex in every page and component (the home page used to
+re-declare `--bg-dark` over `utilities.css`); the home page's inline `onerror` handlers (which
+Svelte server-renders as `onerror="this.__e=event"` and the CSP reports) became an attachment,
+`onMediaError`, with a test that fails on a new one. There is no dark/light switch: Sky is dark
+only. Screenshots (synthetic data): `docs/wiki/img/ui-review-2026-12-30/`.

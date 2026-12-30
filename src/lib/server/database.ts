@@ -150,6 +150,19 @@ export function getDatabase(): Database {
       opened.exec(PEOPLE_NAME_ORDER_INDEX_SQL);
 
       markHandoffSessions(opened);
+
+      // The first-login wizard's state, one row per account (docs/wiki/onboarding.md); created
+      // lazily like the tables above, and the row dies with its person.
+      opened.exec(
+        `CREATE TABLE IF NOT EXISTS onboarding (
+           person_id TEXT PRIMARY KEY,
+           opened INTEGER NOT NULL DEFAULT 0,
+           godparent_seen INTEGER NOT NULL DEFAULT 0,
+           tour_state TEXT NOT NULL DEFAULT 'pending',
+           updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+           FOREIGN KEY (person_id) REFERENCES people(id) ON DELETE CASCADE
+         )`
+      );
       ensureOneLinkPerPair(opened);
     } catch (error) {
       console.error(
@@ -629,8 +642,8 @@ export type AlumniMergeOutcome = 'absent' | 'transferred' | 'merged' | 'erased';
 export const ALUMNI_MERGE_TABLES = {
   /** Moved onto the target (or kept on the record, which becomes the target's). */
   transferred: ['people', 'relationships', 'associations'],
-  /** Rows naming the duplicate are deleted. */
-  erased: ['sessions', 'pending_links', 'handoff_redemptions', 'ignored_merge_pairs'],
+  /** Rows naming the duplicate are deleted (`onboarding` by the cascade of its fiche). */
+  erased: ['sessions', 'pending_links', 'handoff_redemptions', 'ignored_merge_pairs', 'onboarding'],
   /** The record that a merge happened (`merge_log`, ids only): appended, its ids following a re-keyed fiche. */
   appended: ['merge_log'],
   /** Names no person. */

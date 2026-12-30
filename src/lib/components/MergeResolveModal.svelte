@@ -137,7 +137,7 @@
   .dialog {
     width: 100%;
     max-width: 440px;
-    background: #0f172a;
+    background: var(--surface);
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 16px;
     padding: 1.5rem;
@@ -152,17 +152,17 @@
   h2 {
     margin: 0;
     font-size: 1.1rem;
-    color: #f8fafc;
+    color: var(--text-main);
   }
   .close {
     background: transparent;
     border: none;
-    color: #94a3b8;
+    color: var(--text-dim);
     cursor: pointer;
   }
   .sub {
     margin: 0 0 1rem;
-    color: #94a3b8;
+    color: var(--text-dim);
     font-size: 0.9rem;
   }
   .fields {
@@ -177,7 +177,7 @@
   }
   .field legend {
     padding: 0 0 6px;
-    color: #cbd5e1;
+    color: var(--text-soft);
     font-size: 0.8rem;
     font-weight: 600;
     text-transform: uppercase;
@@ -204,9 +204,9 @@
     background: rgba(59, 130, 246, 0.1);
   }
   .opt.selected {
-    border-color: #3b82f6;
+    border-color: var(--accent);
     background: rgba(59, 130, 246, 0.18);
-    color: #f8fafc;
+    color: var(--text-main);
   }
   .actions {
     display: flex;
@@ -217,7 +217,7 @@
     flex: 1;
     background: transparent;
     border: 1px solid rgba(255, 255, 255, 0.15);
-    color: #94a3b8;
+    color: var(--text-dim);
     padding: 10px;
     border-radius: 8px;
     cursor: pointer;
@@ -228,7 +228,7 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    background: #3b82f6;
+    background: var(--accent);
     color: white;
     border: none;
     padding: 10px;

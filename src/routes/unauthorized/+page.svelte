@@ -39,11 +39,11 @@
     padding: 2rem;
     text-align: center;
     color: #e2e8f0;
-    background: radial-gradient(circle at 50% 30%, #1e293b, #0b1120 70%);
+    background: radial-gradient(circle at 50% 30%, var(--surface-2), #0b1120 70%);
   }
 
   :global(.unauthorized .icon) {
-    color: #f87171;
+    color: var(--danger-soft);
   }
 
   h1 {
@@ -55,7 +55,7 @@
   p {
     max-width: 32rem;
     line-height: 1.6;
-    color: #94a3b8;
+    color: var(--text-dim);
     margin: 0;
   }
 

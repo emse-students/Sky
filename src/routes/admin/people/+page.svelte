@@ -520,8 +520,8 @@
 <style>
   .admin-layout {
     height: 100vh;
-    background: #05070a;
-    color: #f8fafc;
+    background: var(--bg-dark);
+    color: var(--text-main);
     overflow-y: auto;
   }
 
@@ -559,7 +559,7 @@
 
   .btn-back {
     background: transparent;
-    color: #94a3b8;
+    color: var(--text-dim);
   }
 
   .btn-back:hover {
@@ -567,7 +567,7 @@
   }
 
   .btn-create {
-    background: #3b82f6;
+    background: var(--accent);
     color: white;
   }
 
@@ -619,7 +619,7 @@
     font-size: 12px;
     text-transform: uppercase;
     letter-spacing: 1px;
-    color: #94a3b8;
+    color: var(--text-dim);
     font-weight: 600;
   }
 
@@ -631,7 +631,7 @@
   .mono {
     font-family: 'Courier New', monospace;
     font-size: 13px;
-    color: #94a3b8;
+    color: var(--text-dim);
   }
 
   .badge {
@@ -647,11 +647,11 @@
   }
   .badge.admin {
     background: rgba(251, 191, 36, 0.12);
-    color: #fbbf24;
+    color: var(--warning);
   }
   .badge.ghost {
     background: rgba(255, 255, 255, 0.06);
-    color: #94a3b8;
+    color: var(--text-dim);
   }
 
   .actions {
@@ -678,13 +678,13 @@
   }
 
   .btn-icon.danger:hover {
-    background: #ef4444;
+    background: var(--danger);
   }
 
   .table-footer {
     padding: 12px 16px;
     text-align: center;
-    color: #94a3b8;
+    color: var(--text-dim);
     font-size: 13px;
   }
 
@@ -710,7 +710,7 @@
   .btn-close {
     background: transparent;
     border: none;
-    color: #94a3b8;
+    color: var(--text-dim);
     cursor: pointer;
   }
 
@@ -729,7 +729,7 @@
 
   label {
     font-size: 13px;
-    color: #94a3b8;
+    color: var(--text-dim);
     font-weight: 500;
   }
 
@@ -744,7 +744,7 @@
   }
 
   input:focus {
-    border-color: #3b82f6;
+    border-color: var(--accent);
     background: rgba(255, 255, 255, 0.08);
   }
 
@@ -781,7 +781,7 @@
   }
 
   .btn-save {
-    background: #3b82f6;
+    background: var(--accent);
     color: white;
     display: flex;
     align-items: center;
@@ -791,7 +791,7 @@
   .loading {
     text-align: center;
     padding: 40px;
-    color: #94a3b8;
+    color: var(--text-dim);
   }
 
   .checkbox-col {
@@ -804,7 +804,7 @@
     width: 16px;
     height: 16px;
     cursor: pointer;
-    accent-color: #3b82f6;
+    accent-color: var(--accent);
   }
 
   tr.selected td {
@@ -829,14 +829,14 @@
   }
 
   .count {
-    color: #3b82f6;
+    color: var(--accent);
     font-weight: 600;
   }
 
   .btn-link {
     background: none;
     border: none;
-    color: #94a3b8;
+    color: var(--text-dim);
     text-decoration: underline;
     cursor: pointer;
     font-size: 13px;
@@ -852,7 +852,7 @@
     gap: 8px;
     background: rgba(239, 68, 68, 0.1);
     border: 1px solid rgba(239, 68, 68, 0.2);
-    color: #ef4444;
+    color: var(--danger);
     padding: 8px 16px;
     border-radius: 6px;
     cursor: pointer;

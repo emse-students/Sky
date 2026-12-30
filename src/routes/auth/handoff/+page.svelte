@@ -97,7 +97,7 @@
     padding: 2rem;
     text-align: center;
     color: #e2e8f0;
-    background: radial-gradient(circle at 50% 30%, #1e293b, #0b1120 70%);
+    background: radial-gradient(circle at 50% 30%, var(--surface-2), #0b1120 70%);
   }
 
   .avatar {
@@ -108,7 +108,7 @@
   p {
     max-width: 32rem;
     line-height: 1.6;
-    color: #94a3b8;
+    color: var(--text-dim);
     margin: 0;
   }
 
@@ -144,6 +144,6 @@
   }
 
   .primary:hover {
-    background: #cbd5e1;
+    background: var(--text-soft);
   }
 </style>

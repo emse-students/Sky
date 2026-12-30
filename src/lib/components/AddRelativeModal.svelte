@@ -272,7 +272,7 @@
   .dialog {
     width: 100%;
     max-width: 440px;
-    background: #0f172a;
+    background: var(--surface);
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 16px;
     padding: 1.5rem;
@@ -287,12 +287,12 @@
   h2 {
     margin: 0;
     font-size: 1.1rem;
-    color: #f8fafc;
+    color: var(--text-main);
   }
   .close {
     background: transparent;
     border: none;
-    color: #94a3b8;
+    color: var(--text-dim);
     cursor: pointer;
   }
   .search-wrapper {
@@ -306,7 +306,7 @@
     padding: 0 12px;
   }
   .search-wrapper :global(.s-icon) {
-    color: #94a3b8;
+    color: var(--text-dim);
   }
   .search-wrapper input {
     flex: 1;
@@ -341,14 +341,14 @@
   }
   .result small {
     margin-left: auto;
-    color: #94a3b8;
+    color: var(--text-dim);
   }
   .hint {
     display: flex;
     align-items: center;
     gap: 10px;
     margin-top: 12px;
-    color: #94a3b8;
+    color: var(--text-dim);
     font-size: 0.9rem;
   }
   .empty-hint {
@@ -359,7 +359,7 @@
     margin-top: 12px;
   }
   .empty-hint span {
-    color: #94a3b8;
+    color: var(--text-dim);
     font-size: 0.9rem;
     text-align: center;
   }
@@ -387,7 +387,7 @@
   .dedup {
     margin: 0 0 10px;
     font-size: 0.85rem;
-    color: #94a3b8;
+    color: var(--text-dim);
   }
   .primary {
     width: 100%;
@@ -396,7 +396,7 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    background: #3b82f6;
+    background: var(--accent);
     color: white;
     border: none;
     padding: 10px;
@@ -409,7 +409,7 @@
     margin-top: 10px;
     background: transparent;
     border: 1px solid rgba(255, 255, 255, 0.15);
-    color: #94a3b8;
+    color: var(--text-dim);
     padding: 9px;
     border-radius: 8px;
     cursor: pointer;

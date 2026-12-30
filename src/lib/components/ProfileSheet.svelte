@@ -172,7 +172,7 @@
     bottom: 0;
     /* DRAWER_WIDTH in mapActions.ts: a framed star is centred right of it. */
     width: 400px;
-    background: #0f172a;
+    background: var(--surface);
     border-right: 1px solid rgba(255, 255, 255, 0.1);
     z-index: 1100;
     display: flex;
@@ -230,7 +230,7 @@
     justify-content: center;
     background: transparent;
     border: none;
-    color: #94a3b8;
+    color: var(--text-dim);
     cursor: pointer;
     z-index: 1;
   }

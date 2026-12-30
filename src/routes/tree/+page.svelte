@@ -20,6 +20,7 @@
   import BioMarkdown from '#lib/components/BioMarkdown.svelte';
   import { confirmDialog, alertDialog } from '#lib/stores/dialogStore.js';
   import { m } from '#lib/paraglide/messages.js';
+  import { onMediaError } from '#lib/utils/mediaError.js';
   import { formatPromoShort } from '#lib/utils/format.js';
   import type {
     EntourageResponse,
@@ -321,7 +322,7 @@
             <img
               src={avatarUrl(data.person.id)}
               alt=""
-              onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')}
+              {@attach onMediaError((img) => (img.style.visibility = 'hidden'))}
             />
             <span class="ini">{initials(data.person)}</span>
           </div>
@@ -406,7 +407,7 @@
           <img
             src={avatarUrl(member.id)}
             alt=""
-            onerror={(e) => ((e.currentTarget as HTMLImageElement).style.visibility = 'hidden')}
+            {@attach onMediaError((img) => (img.style.visibility = 'hidden'))}
           />
           <span class="ini">{initials(member)}</span>
         </div>
@@ -416,24 +417,26 @@
         </div>
       </button>
       {#if canEdit}
-        {#if !member.linked}
+        <div class="acts">
+          {#if !member.linked}
+            <button
+              class="edit"
+              onclick={() => openEdit(member)}
+              aria-label={m.tree_edit_star_aria()}
+              title={m.tree_edit_star_title()}
+            >
+              <Pencil size={14} />
+            </button>
+          {/if}
           <button
-            class="edit"
-            onclick={() => openEdit(member)}
-            aria-label={m.tree_edit_star_aria()}
-            title={m.tree_edit_star_title()}
+            class="del"
+            onclick={() => removeRelation(member)}
+            aria-label={m.tree_remove_aria()}
+            title={m.tree_remove_title()}
           >
-            <Pencil size={14} />
+            <Trash2 size={14} />
           </button>
-        {/if}
-        <button
-          class="del"
-          onclick={() => removeRelation(member)}
-          aria-label={m.tree_remove_aria()}
-          title={m.tree_remove_title()}
-        >
-          <Trash2 size={14} />
-        </button>
+        </div>
       {/if}
     </div>
   {:else}
@@ -499,8 +502,8 @@
 <style>
   .tree-page {
     min-height: 100vh;
-    background: radial-gradient(circle at 50% 0%, #111c33, #05070a 60%);
-    color: #f8fafc;
+    background: radial-gradient(circle at 50% 0%, #111c33, var(--bg-dark) 60%);
+    color: var(--text-main);
     padding-bottom: 4rem;
   }
   .bar {
@@ -527,7 +530,7 @@
     gap: 6px;
     background: transparent;
     border: none;
-    color: #94a3b8;
+    color: var(--text-dim);
     cursor: pointer;
     font-size: 0.9rem;
   }
@@ -541,7 +544,7 @@
     display: flex;
     justify-content: center;
     padding: 6rem 1rem;
-    color: #94a3b8;
+    color: var(--text-dim);
   }
   .state.failed {
     flex-direction: column;
@@ -575,7 +578,7 @@
     width: 2px;
     height: 28px;
     background: linear-gradient(rgba(59, 130, 246, 0.6), rgba(59, 130, 246, 0.1));
-    color: #3b82f6;
+    color: var(--accent);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -595,7 +598,13 @@
   }
   .card.filled {
     position: relative;
-    padding-right: 36px;
+  }
+  /* The edit / delete pair sits IN the card's row: absolutely placed buttons covered the name
+     and the promo on a narrow card. */
+  .acts {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
   }
   .card.filled.adoption {
     border-color: rgba(168, 85, 247, 0.4);
@@ -609,7 +618,8 @@
     color: inherit;
     cursor: pointer;
     text-align: left;
-    width: 100%;
+    flex: 1;
+    min-width: 0;
   }
   .card.self {
     border-color: rgba(59, 130, 246, 0.6);
@@ -623,7 +633,7 @@
     height: 42px;
     border-radius: 50%;
     overflow: hidden;
-    background: #3b82f6;
+    background: var(--accent);
     flex-shrink: 0;
     display: flex;
     align-items: center;
@@ -655,7 +665,7 @@
   }
   .promo {
     font-size: 0.75rem;
-    color: #94a3b8;
+    color: var(--text-dim);
   }
   .me-badge {
     position: absolute;
@@ -665,38 +675,30 @@
     align-items: center;
     gap: 4px;
     font-size: 0.7rem;
-    color: #fbbf24;
+    color: var(--warning);
   }
   .del {
-    position: absolute;
-    top: 50%;
-    right: 8px;
-    transform: translateY(-50%);
     background: rgba(239, 68, 68, 0.1);
     border: none;
-    color: #ef4444;
+    color: var(--danger);
     border-radius: 6px;
     padding: 6px;
     cursor: pointer;
   }
   .del:hover {
-    background: #ef4444;
+    background: var(--danger);
     color: white;
   }
   .edit {
-    position: absolute;
-    top: 50%;
-    right: 40px;
-    transform: translateY(-50%);
     background: rgba(59, 130, 246, 0.12);
     border: none;
-    color: #60a5fa;
+    color: var(--accent-soft);
     border-radius: 6px;
     padding: 6px;
     cursor: pointer;
   }
   .edit:hover {
-    background: #3b82f6;
+    background: var(--accent);
     color: white;
   }
   .edit-backdrop {
@@ -713,7 +715,7 @@
   .edit-dialog {
     width: 100%;
     max-width: 420px;
-    background: #0f172a;
+    background: var(--surface);
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 16px;
     padding: 1.5rem;
@@ -726,7 +728,7 @@
   .edit-hint {
     margin: 0 0 14px;
     font-size: 0.82rem;
-    color: #94a3b8;
+    color: var(--text-dim);
   }
   .edit-row {
     display: flex;
@@ -771,10 +773,10 @@
   .edit-ghost {
     background: transparent;
     border-color: rgba(255, 255, 255, 0.15);
-    color: #94a3b8;
+    color: var(--text-dim);
   }
   .edit-primary {
-    background: #3b82f6;
+    background: var(--accent);
     color: white;
   }
   .edit-primary:disabled {
@@ -792,12 +794,12 @@
     padding: 16px 12px;
   }
   .card.empty:hover {
-    color: #3b82f6;
-    border-color: #3b82f6;
+    color: var(--accent);
+    border-color: var(--accent);
   }
   .card.empty.adoption:hover {
-    color: #a855f7;
-    border-color: #a855f7;
+    color: var(--adoption);
+    border-color: var(--adoption);
   }
   .card.empty span {
     font-size: 0.7rem;
@@ -823,7 +825,7 @@
   .canari h2 {
     margin: 0;
     font-size: 1rem;
-    color: #f8fafc;
+    color: var(--text-main);
   }
   .profil-link {
     display: inline-flex;
@@ -846,7 +848,7 @@
     font-size: 0.75rem;
     text-transform: uppercase;
     letter-spacing: 0.5px;
-    color: #94a3b8;
+    color: var(--text-dim);
   }
   .chips {
     display: flex;
@@ -865,7 +867,7 @@
     color: #e2e8f0;
   }
   .chip small {
-    color: #94a3b8;
+    color: var(--text-dim);
     font-size: 0.7rem;
   }
   .chip-logo {
