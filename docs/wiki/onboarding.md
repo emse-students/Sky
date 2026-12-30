@@ -20,7 +20,12 @@ change nothing), and only once the map has loaded.
 State per **account**, stored server-side, so it is shown once across devices:
 `opened`, `godparentSeen`, `tour` (`pending` | `completed` | `dismissed`).
 
-- **Auto-open**: exactly once, when `opened` is false. Opening records `opened`.
+- **Auto-open** (`shouldAutoOpen`, owner 2026-12-30): exactly once, when `opened` is false AND the
+  person has **no godparent and no godchild link yet** (any `relationships` row naming them,
+  read live by the endpoint: `countPersonRelations`). An account that already has a link never
+  sees it automatically and, never having `opened`, gets no reminder either; a new account has no
+  link, so it always does. Opening records `opened`. No seed and no migration: the rule is a
+  function of the state and of the graph, so it is the same on every device and every day.
 - **`godparentSeen`** is recorded the moment step 2 is DISPLAYED - done or skipped, it was seen.
 - **`tour`** becomes `completed` on "Terminer" at the last tour screen, `dismissed` on "Plus tard"
   while on a tour screen. A completed tour never turns into dismissed.
@@ -49,10 +54,18 @@ Events only ever move the state forward (`applyOnboardingEvent`); the client sen
 - Tests: `src/lib/onboarding.test.ts` (rule), `tests/onboarding.bun.ts` (endpoint on a real
   database, `bun run test:db`).
 
-## Decisions taken (reversible)
+## Decisions taken
 
-- **Existing accounts see the wizard once too**: there is no "first login" marker older than this
-  table, so every account without a row gets it on its next visit. Flip by seeding a row for
-  accounts that already have a link if that is too much.
+- Existing accounts: see the auto-open rule above (owner, 2026-12-30); this replaces the earlier
+  "everyone sees it once" choice.
+- "Plus tard" before the tour records `opened` again (idempotent), so the banner rule never depends
+  on the first report having arrived.
+- The row follows its fiche when an Alumni merge re-keys it (`rekeyPerson`), and is deleted with
+  the fiche merged away (`mergePeople` deletes it explicitly: a cascaded delete is counted by
+  `changes`, which the merge asserts is exactly one).
+- The DDL has one source, `ONBOARDING_DDL` (`src/lib/server/onboarding-schema.ts`); `schema.sql`
+  carries the same text and `tests/onboarding.bun.ts` fails if they drift.
+- The wizard is a modal dialog: focus enters it, Tab is trapped, Escape is "Plus tard", focus
+  returns to what held it.
 - The tour is text and icons, not a spotlight on the live buttons: nothing to keep in step with
   the map's layout.

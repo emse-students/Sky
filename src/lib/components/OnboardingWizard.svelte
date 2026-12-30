@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { fade, scale } from 'svelte/transition';
   import { Crosshair, Network, Search, UserPlus, Lock, X } from '@lucide/svelte';
   import AddRelativeModal from '#lib/components/AddRelativeModal.svelte';
@@ -80,15 +81,52 @@
     void loadFamily();
   }
 
+  let dialogEl = $state<HTMLDivElement | null>(null);
+
+  const FOCUSABLE =
+    'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
+  /** Focus enters the dialog, and returns to what held it when the dialog closes. */
+  onMount(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    dialogEl?.querySelector<HTMLElement>('.primary')?.focus();
+    return () => previous?.focus?.();
+  });
+
+  /** Escape is "Plus tard" and Tab stays inside the dialog; both scoped to the dialog itself. */
+  function onDialogKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      later();
+      return;
+    }
+    if (e.key !== 'Tab' || !dialogEl) return;
+    const items = [...dialogEl.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    if (items.length === 0) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+
   function finish(event?: OnboardingEvent) {
     if (event) report(event);
     if (changed) onFamilyChanged();
     onClose();
   }
 
-  /** "Plus tard": closes at once. Leaving a tour screen is the tour dismissed; earlier, nothing more. */
+  /**
+   * "Plus tard": closes at once. Leaving a tour screen is the tour dismissed; earlier it records
+   * that the wizard was opened (idempotent, and the banner rule needs it even if the report made
+   * when it opened was lost).
+   */
   function later() {
-    finish(step >= FIRST_TOUR_STEP ? 'tour_dismissed' : undefined);
+    finish(step >= FIRST_TOUR_STEP ? 'tour_dismissed' : 'opened');
   }
 
   function next() {
@@ -104,8 +142,6 @@
   let tourScreen = $derived(tour[step - FIRST_TOUR_STEP]);
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && !adding && later()} />
-
 <div class="backdrop" transition:fade={{ duration: 150 }} role="presentation">
   <div
     class="dialog"
@@ -113,6 +149,9 @@
     role="dialog"
     aria-modal="true"
     aria-label={m.onb_dialog_label()}
+    tabindex="-1"
+    bind:this={dialogEl}
+    onkeydown={onDialogKeydown}
   >
     <header>
       <span class="progress">{m.onb_step_of({ current: step + 1, total: TOTAL })}</span>

@@ -78,6 +78,31 @@ describe('GET /api/onboarding', () => {
   });
 });
 
+describe('who gets the wizard by itself', () => {
+  it('skips an account that already has a godparent or a godchild link, never a new one', async () => {
+    const db = database.getDatabase();
+    db.prepare("INSERT INTO people (id, first_name, last_name) VALUES ('c', 'Ana', 'ROY')").run();
+    db.prepare("INSERT INTO relationships (source_id, target_id) VALUES ('c', 'a')").run();
+    expect((await (await get(event('a'))).json()).autoOpen).toBe(false);
+    expect((await (await get(event('c'))).json()).autoOpen).toBe(false);
+    expect((await (await get(event('b'))).json()).autoOpen).toBe(true);
+    // No reminder either: it needs the wizard to have been opened.
+    expect((await (await get(event('a'))).json()).reminder).toBe(false);
+    db.exec('DELETE FROM relationships');
+  });
+});
+
+describe('the table definition', () => {
+  it('is the same statement in schema.sql and in getDatabase()', async () => {
+    const { ONBOARDING_DDL } = await import('#lib/server/onboarding-schema.js');
+    const norm = (t: string) => t.replace(/\s+/g, '').replace(/;$/, '');
+    const schema = fs.readFileSync(path.join(realRoot, 'database', 'schema.sql'), 'utf-8');
+    const found = schema.match(/CREATE TABLE IF NOT EXISTS onboarding \([\s\S]*?\);/);
+    expect(found).not.toBeNull();
+    expect(norm(found![0])).toBe(norm(ONBOARDING_DDL));
+  });
+});
+
 describe('POST /api/onboarding', () => {
   it('stores the state per account, so a second device reads what the first wrote', async () => {
     await post(event('a', { event: 'opened' }));

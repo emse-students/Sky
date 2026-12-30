@@ -56,9 +56,14 @@ export function applyOnboardingEvent(
   }
 }
 
-/** The wizard opens by itself exactly once per account: when it was never shown. */
-export function shouldAutoOpen(state: OnboardingState): boolean {
-  return !state.opened;
+/**
+ * The wizard opens by itself exactly once per account: when it was never shown AND the person has
+ * no godparent or godchild link yet (owner, 2026-12-30). An account that already has a link never
+ * sees it automatically (it can still be reached from nothing else: there is no reminder either,
+ * as the reminder needs `opened`); a new account has no link, so it always does.
+ */
+export function shouldAutoOpen(state: OnboardingState, hasLink: boolean): boolean {
+  return !state.opened && !hasLink;
 }
 
 /**

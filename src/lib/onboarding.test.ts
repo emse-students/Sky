@@ -14,8 +14,13 @@ const play = (...events: OnboardingEvent[]): OnboardingState =>
 
 describe('the wizard rule', () => {
   it('opens by itself only while it was never shown', () => {
-    expect(shouldAutoOpen(INITIAL_ONBOARDING)).toBe(true);
-    expect(shouldAutoOpen(play('opened'))).toBe(false);
+    expect(shouldAutoOpen(INITIAL_ONBOARDING, false)).toBe(true);
+    expect(shouldAutoOpen(play('opened'), false)).toBe(false);
+  });
+
+  it('never opens by itself for an account that already has a link', () => {
+    expect(shouldAutoOpen(INITIAL_ONBOARDING, true)).toBe(false);
+    expect(needsReminder(INITIAL_ONBOARDING)).toBe(false);
   });
 
   it('shows no reminder to someone who never opened the wizard', () => {
