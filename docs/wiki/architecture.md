@@ -99,16 +99,17 @@ src/routes/
 
 Server logic lives in `src/lib/server/`:
 
-| File           | Responsibility                                                                          |
-| -------------- | --------------------------------------------------------------------------------------- |
-| `database.ts`  | All SQLite access: people, relationships, sessions, linking, merge, positions recompute |
-| `oidc.ts`      | Authentik OIDC flow (authorize URL, code exchange, userinfo, claims)                    |
-| `positions.ts` | Pure ForceAtlas2 layout of the graph, crossings then repaired by `untangle.ts`          |
-| `untangle.ts`  | Local removal of link crossings; `planarity.ts` says whether zero was reachable         |
-| `session.ts`   | The `sky_session` cookie helpers                                                        |
-| `link.ts`      | The `__pending_link` cookie name (ambiguous-login token)                                |
-| `guards.ts`    | `requireAdmin(locals)`                                                                  |
-| `outbound.ts`  | `OUTBOUND_BUDGET_MS`, the single deadline every server-to-server fetch carries          |
+| File                                                         | Responsibility                                                                                     |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| `database.ts`                                                | All SQLite access: people, relationships, sessions, linking, merge, positions recompute            |
+| `oidc.ts`                                                    | Authentik OIDC flow (authorize URL, code exchange, userinfo, claims)                               |
+| `positions.ts`                                               | Pure ForceAtlas2 layout of the graph, crossings then repaired by `untangle.ts`                     |
+| `positions-worker.ts`, `positions-runner.ts`, `coalescer.ts` | The layout runs on a worker thread, single-flight and coalesced ([performance.md](performance.md)) |
+| `untangle.ts`                                                | Local removal of link crossings; `planarity.ts` says whether zero was reachable                    |
+| `session.ts`                                                 | The `sky_session` cookie helpers                                                                   |
+| `link.ts`                                                    | The `__pending_link` cookie name (ambiguous-login token)                                           |
+| `guards.ts`                                                  | `requireAdmin(locals)`                                                                             |
+| `outbound.ts`                                                | `OUTBOUND_BUDGET_MS`, the single deadline every server-to-server fetch carries                     |
 
 ## Tests
 

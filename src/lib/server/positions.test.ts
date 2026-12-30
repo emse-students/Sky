@@ -158,3 +158,28 @@ const FROZEN: Record<string, [number, number]> = {
   'lone-1': [169, 368],
   'lone-2': [190, -376],
 };
+
+describe('layoutGraph family cache', () => {
+  it('gives the same sky with a warm cache as without one, and reuses unchanged families', () => {
+    const cold = layoutGraph(NODE_IDS, EDGES);
+    const cache = new Map();
+    const first = layoutGraph(NODE_IDS, EDGES, cache);
+    expect(first).toEqual(cold);
+    expect(cache.size).toBe(1);
+    const warm = layoutGraph(NODE_IDS, EDGES, cache);
+    expect(warm).toEqual(cold);
+  });
+
+  it('redraws only the family a new link touches', () => {
+    const ids = [...NODE_IDS, 'x', 'y', 'z'];
+    const edges: [string, string][] = [...EDGES, ['x', 'y'], ['y', 'z']];
+    const cache = new Map();
+    layoutGraph(ids, edges, cache);
+    const before = new Set(cache.keys());
+    expect(before.size).toBe(2);
+    layoutGraph(ids, [...edges, ['z', 'lone-1']], cache);
+    const kept = [...cache.keys()].filter((k) => before.has(k));
+    expect(kept.length).toBe(1); // the six-person family survived; x-y-z grew
+    expect(cache.size).toBe(2); // and the stale entry was forgotten
+  });
+});

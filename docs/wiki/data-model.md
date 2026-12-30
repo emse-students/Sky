@@ -28,7 +28,8 @@ One row per person, whether or not they have an account (see
 A **partial unique index** `idx_people_auth_sub ON people(auth_sub) WHERE
 auth_sub IS NOT NULL` enforces one account per record while allowing many
 placeholders with `NULL`. Indexes on `level`, `last_name`, `first_name` back
-searches.
+searches; `idx_people_name_order (last_name, first_name, id)` serves the administration list's keyset
+order (created at open on an existing database, additive).
 
 ### `relationships`
 

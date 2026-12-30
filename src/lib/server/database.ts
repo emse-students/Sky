@@ -15,7 +15,8 @@ import {
   formatLastName,
   personMatchScore,
 } from '#lib/utils/format.js';
-import { layoutGraph } from '#lib/server/positions.js';
+import { Coalescer } from '#lib/server/coalescer.js';
+import { layoutOffThread } from '#lib/server/positions-runner.js';
 import { m } from '#lib/paraglide/messages.js';
 
 const DB_PATH = path.join(process.cwd(), 'database', 'sky.db');
@@ -145,6 +146,9 @@ export function getDatabase(): Database {
          )`
       );
 
+      // Additive, idempotent: the administration list pages through people in this order.
+      opened.exec(PEOPLE_NAME_ORDER_INDEX_SQL);
+
       markHandoffSessions(opened);
       ensureOneLinkPerPair(opened);
     } catch (error) {
@@ -159,6 +163,10 @@ export function getDatabase(): Database {
   }
   return db;
 }
+
+/** Keyset order of the administration list; `schema.sql` carries the same statement. */
+const PEOPLE_NAME_ORDER_INDEX_SQL =
+  'CREATE INDEX IF NOT EXISTS idx_people_name_order ON people(last_name, first_name, id)';
 
 /** The unique index that makes "one link per (source, target) pair, whatever its type" structural. */
 export const RELATIONSHIP_PAIR_INDEX = 'idx_relationships_pair';
@@ -1238,32 +1246,143 @@ export interface AdminPersonRow {
   formation: string | null;
 }
 
-/** All records with their admin metadata (role, link state, formation). */
-export function getAllPeopleAdmin(): AdminPersonRow[] {
-  const rows = getDatabase()
-    .prepare(
-      `SELECT id, first_name, last_name, level, role, auth_sub, formation
-       FROM people ORDER BY last_name, first_name`
-    )
-    .all() as {
-    id: string;
-    first_name: string;
-    last_name: string;
-    level: number | null;
-    role: string;
-    auth_sub: string | null;
-    formation: string | null;
-  }[];
-  return rows.map((r) => ({
-    id: r.id,
-    prenom: r.first_name,
-    nom: r.last_name,
-    level: r.level,
-    role: r.role,
-    linked: r.auth_sub !== null,
-    auth_sub: r.auth_sub,
-    formation: r.formation,
-  }));
+/** One page of the administration list, and what the client needs to ask for the next. */
+export interface AdminPeoplePage {
+  people: AdminPersonRow[];
+  /** Everyone in the table, whatever the filter. */
+  total: number;
+  /** People matching the filter (equal to `total` without one). Only counted on the first page. */
+  matched: number | null;
+  /** Opaque; pass it back as `after` for the next page. `null` at the end. */
+  nextCursor: string | null;
+}
+
+/** Page size bounds: the default keeps a page light, the cap keeps a hostile `limit` harmless. */
+export const ADMIN_PEOPLE_PAGE_DEFAULT = 100;
+export const ADMIN_PEOPLE_PAGE_MAX = 500;
+
+/** Thrown for a cursor this server did not issue. */
+export class InvalidCursorError extends Error {}
+
+interface AdminCursor {
+  l: string;
+  f: string;
+  i: string;
+}
+
+function encodeCursor(row: { last_name: string; first_name: string; id: string }): string {
+  const c: AdminCursor = { l: row.last_name, f: row.first_name, i: row.id };
+  return Buffer.from(JSON.stringify(c)).toString('base64url');
+}
+
+function decodeCursor(raw: string): AdminCursor {
+  try {
+    const c = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Partial<AdminCursor>;
+    if (typeof c.l === 'string' && typeof c.f === 'string' && typeof c.i === 'string') {
+      return { l: c.l, f: c.f, i: c.i };
+    }
+  } catch {
+    // fall through: a malformed cursor is a client error, reported below
+  }
+  throw new InvalidCursorError('invalid cursor');
+}
+
+/** The administration search: name, id or promo contains the term, case-insensitively. */
+function adminMatches(
+  r: { first_name: string; last_name: string; id: string; level: number | null },
+  term: string
+): boolean {
+  if (!term) return true;
+  return (
+    `${r.first_name} ${r.last_name}`.toLowerCase().includes(term) ||
+    r.id.toLowerCase().includes(term) ||
+    (r.level?.toString() ?? '').includes(term)
+  );
+}
+
+type AdminRaw = {
+  id: string;
+  first_name: string;
+  last_name: string;
+  level: number | null;
+  role: string;
+  auth_sub: string | null;
+  formation: string | null;
+};
+
+/**
+ * One keyset page of the administration list, ordered (last_name, first_name, id) straight off
+ * `idx_people_name_order`. Cost is bounded by the page, not the roster: the cursor seeks, it never
+ * skips rows. A search term is matched in JS (SQLite's LIKE folds ASCII case only, and names carry
+ * accents) while walking the same index in order and stopping at the page's end, so the payload and
+ * the memory stay one page whatever the roster; only the first page of a search pays one full walk,
+ * to count `matched`.
+ */
+export function listPeopleAdmin(
+  options: { search?: string; limit?: number; after?: string | null } = {}
+): AdminPeoplePage {
+  const database = getDatabase();
+  const asked = Number.isFinite(options.limit) ? Math.trunc(options.limit as number) : NaN;
+  const limit = Math.min(
+    Math.max(1, Number.isNaN(asked) ? ADMIN_PEOPLE_PAGE_DEFAULT : asked),
+    ADMIN_PEOPLE_PAGE_MAX
+  );
+  const term = (options.search ?? '').toLowerCase().trim();
+  const cursor = options.after ? decodeCursor(options.after) : null;
+
+  const columns = 'id, first_name, last_name, level, role, auth_sub, formation';
+  const statement = cursor
+    ? database.prepare(
+        `SELECT ${columns} FROM people
+         WHERE (last_name, first_name, id) > (?, ?, ?)
+         ORDER BY last_name, first_name, id`
+      )
+    : database.prepare(`SELECT ${columns} FROM people ORDER BY last_name, first_name, id`);
+  const rows = (
+    cursor ? statement.iterate(cursor.l, cursor.f, cursor.i) : statement.iterate()
+  ) as IterableIterator<AdminRaw>;
+
+  const page: AdminRaw[] = [];
+  let more = false;
+  let matched = 0;
+  for (const row of rows) {
+    if (!adminMatches(row, term)) continue;
+    if (page.length < limit) {
+      page.push(row);
+      matched += 1;
+    } else {
+      more = true;
+      matched += 1;
+      // Without a term the first page needs no walk: the count comes from the table.
+      if (!term || cursor) break;
+    }
+  }
+
+  const total = (database.prepare('SELECT COUNT(*) AS n FROM people').get() as { n: number }).n;
+  const first = !cursor;
+  return {
+    people: page.map((r) => ({
+      id: r.id,
+      prenom: r.first_name,
+      nom: r.last_name,
+      level: r.level,
+      role: r.role,
+      linked: r.auth_sub !== null,
+      auth_sub: r.auth_sub,
+      formation: r.formation,
+    })),
+    total,
+    matched: first ? (term ? matched : total) : null,
+    nextCursor: more ? encodeCursor(page[page.length - 1]) : null,
+  };
+}
+
+/** Counters for the administration dashboard, without shipping a single row. */
+export function getAdminCounts(): { people: number; relationships: number } {
+  const database = getDatabase();
+  const count = (table: 'people' | 'relationships') =>
+    (database.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+  return { people: count('people'), relationships: count('relationships') };
 }
 
 /**
@@ -2421,6 +2540,23 @@ export function getPositionsStatus(): PositionsStatus | null {
  * people. Kept async for call-site compatibility even though the work is sync.
  */
 export function recalculatePositions(): Promise<PositionsStatus> {
+  return positionsJob.request();
+}
+
+/**
+ * Every layout request goes through here: one run in flight, a burst of writes coalesced into one
+ * more run that reads the graph when it STARTS (see `Coalescer`). The layout itself runs on a
+ * worker thread, so the event loop - and every other request - never waits for it, and readers of
+ * `positions.json` keep the last complete file until the next one is renamed over it.
+ */
+const positionsJob = new Coalescer<PositionsStatus>(runPositions);
+
+/** Resolves when no layout is running or queued; asks for none (tests, shutdown). */
+export function positionsSettled(): Promise<void> {
+  return positionsJob.idle();
+}
+
+async function runPositions(): Promise<PositionsStatus> {
   const database = getDatabase();
 
   const record = (
@@ -2460,15 +2596,21 @@ export function recalculatePositions(): Promise<PositionsStatus> {
     console.debug(
       `[Positions] Computing layout for ${nodeIds.length} people, ${edges.length} links...`
     );
-    const positions = layoutGraph(nodeIds, edges);
+    const started = performance.now();
+    const positions = await layoutOffThread(nodeIds, edges);
 
+    // Written beside, then renamed over: a reader sees the old file or the new one, never half.
     const file = path.join(process.cwd(), 'database', 'positions.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(positions, null, 2));
+    const tmp = `${file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(positions));
+    fs.renameSync(tmp, file);
 
     const status = record(true, null, Object.keys(positions).length, nodeIds.length);
-    console.debug(`[Positions] Done: ${status.positioned}/${status.total} nodes positioned`);
-    return Promise.resolve(status);
+    console.debug(
+      `[Positions] Done: ${status.positioned}/${status.total} nodes positioned in ${Math.round(performance.now() - started)} ms`
+    );
+    return status;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
     console.error(`[Positions] Layout failed: ${message}`);
@@ -2482,10 +2624,8 @@ export function recalculatePositions(): Promise<PositionsStatus> {
     } catch (countError) {
       console.error('[Positions] people count failed:', countError);
     }
-    return Promise.reject(
-      Object.assign(new Error(message), {
-        status: record(false, message, 0, total),
-      })
-    );
+    throw Object.assign(new Error(message), {
+      status: record(false, message, 0, total),
+    });
   }
 }

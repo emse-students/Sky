@@ -15,6 +15,7 @@
     GitMerge,
   } from '@lucide/svelte';
   import { goto } from '$app/navigation';
+  import { SvelteMap, SvelteURLSearchParams } from 'svelte/reactivity';
   import { confirmDialog, alertDialog } from '#lib/stores/dialogStore.js';
   import { m } from '#lib/paraglide/messages.js';
   import StepUpNotice from '#lib/components/StepUpNotice.svelte';
@@ -22,25 +23,20 @@
   let people: any[] = $state([]);
   let searchTerm = $state('');
   let loading = $state(true);
+  let loadingMore = $state(false);
   let editingPerson: any = $state(null);
   let isCreating = $state(false);
-  let selectedIds: string[] = $state([]);
+  /** Selected fiches by id: a selection survives a new search or "load more". */
+  const selected = new SvelteMap<string, any>();
+  let selectedIds = $derived([...selected.keys()]);
+  /** Server-side paging: the cursor of the next page, and the counts the footer shows. */
+  let nextCursor: string | null = $state(null);
+  let total = $state(0);
+  let matched = $state(0);
+  /** Cancels the answer of a search the admin has already typed past. */
+  let inflight: AbortController | null = null;
 
-  let filteredPeople = $derived.by(() => {
-    const term = searchTerm.toLowerCase().trim();
-    if (!term) return people;
-
-    return people.filter((p: any) => {
-      const fullName = `${p.prenom || ''} ${p.nom || ''}`.toLowerCase();
-      const id = (p.id || '').toLowerCase();
-      const level = p.level?.toString() || '';
-      return fullName.includes(term) || id.includes(term) || level.includes(term);
-    });
-  });
-
-  let allSelected = $derived(
-    filteredPeople.length > 0 && filteredPeople.every((p) => selectedIds.includes(p.id))
-  );
+  let allSelected = $derived(people.length > 0 && people.every((p) => selected.has(p.id)));
 
   // Form state. Bio and photo come from Canari/MiGallery: not editable here.
   let form = $state({
@@ -54,17 +50,40 @@
     await loadPeople();
   });
 
-  async function loadPeople() {
-    loading = true;
+  /**
+   * Load the first page for the current search (or the next one with `more`). The server filters,
+   * orders and pages: the browser only ever holds the rows it shows.
+   */
+  async function loadPeople(more = false) {
+    inflight?.abort();
+    const controller = new AbortController();
+    inflight = controller;
+    if (more) loadingMore = true;
+    else if (people.length === 0) loading = true;
     try {
-      const res = await fetch('/api/admin/people');
-      if (res.ok) {
-        const data = await res.json();
-        people = Array.isArray(data) ? data : data.people || [];
-      }
+      const params = new SvelteURLSearchParams({ limit: '100' });
+      if (searchTerm.trim()) params.set('q', searchTerm.trim());
+      if (more && nextCursor) params.set('after', nextCursor);
+      const res = await fetch(`/api/admin/people?${params}`, { signal: controller.signal });
+      if (!res.ok) return;
+      const data = await res.json();
+      people = more ? [...people, ...data.people] : data.people;
+      nextCursor = data.nextCursor;
+      total = data.total;
+      if (data.matched !== null) matched = data.matched;
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') console.error('[Admin] people load error', e);
     } finally {
-      loading = false;
+      if (inflight === controller) {
+        loading = false;
+        loadingMore = false;
+      }
     }
+  }
+
+  /** A new search term restarts from the first page; each keystroke supersedes the last. */
+  function onSearchInput() {
+    void loadPeople();
   }
 
   /** Promote/demote a fiche (admin management). */
@@ -95,8 +114,8 @@
    */
   async function mergeSelected() {
     if (selectedIds.length !== 2) return;
-    const target = people.find((p) => p.id === selectedIds[0]);
-    const source = people.find((p) => p.id === selectedIds[1]);
+    const target = selected.get(selectedIds[0]);
+    const source = selected.get(selectedIds[1]);
     if (!target || !source) return;
     if (
       !(await confirmDialog(
@@ -114,7 +133,7 @@
       body: JSON.stringify({ sourceId: source.id, targetId: target.id }),
     });
     if (res.ok) {
-      selectedIds = [];
+      selected.clear();
       await loadPeople();
     } else {
       const data = await res.json().catch(() => ({}));
@@ -142,19 +161,15 @@
   }
 
   function toggleAll() {
-    if (allSelected) {
-      selectedIds = [];
-    } else {
-      selectedIds = filteredPeople.map((p) => p.id);
+    for (const p of people) {
+      if (allSelected) selected.delete(p.id);
+      else selected.set(p.id, p);
     }
   }
 
-  function toggleSelection(id: string) {
-    if (selectedIds.includes(id)) {
-      selectedIds = selectedIds.filter((i) => i !== id);
-    } else {
-      selectedIds = [...selectedIds, id];
-    }
+  function toggleSelection(person: any) {
+    if (selected.has(person.id)) selected.delete(person.id);
+    else selected.set(person.id, person);
   }
 
   async function deleteSelected() {
@@ -170,8 +185,8 @@
       await Promise.all(
         selectedIds.map((id) => fetch(`/api/admin/people/${id}`, { method: 'DELETE' }))
       );
+      selected.clear();
       await loadPeople();
-      selectedIds = [];
     } catch (e) {
       console.error('Bulk delete error', e);
     } finally {
@@ -303,6 +318,7 @@
           type="text"
           placeholder={m.admin_people_search_placeholder()}
           bind:value={searchTerm}
+          oninput={onSearchInput}
         />
       </div>
 
@@ -317,7 +333,7 @@
                   count: selectedIds.length,
                 })}
               </span>
-              <button class="btn-link" onclick={() => (selectedIds = [])}>
+              <button class="btn-link" onclick={() => selected.clear()}>
                 {m.admin_people_deselect_all()}
               </button>
             </div>
@@ -352,13 +368,13 @@
               </tr>
             </thead>
             <tbody>
-              {#each filteredPeople as person (person.id)}
-                <tr transition:fade class:selected={selectedIds.includes(person.id)}>
+              {#each people as person (person.id)}
+                <tr class:selected={selected.has(person.id)}>
                   <td class="checkbox-col">
                     <input
                       type="checkbox"
-                      checked={selectedIds.includes(person.id)}
-                      onchange={() => toggleSelection(person.id)}
+                      checked={selected.has(person.id)}
+                      onchange={() => toggleSelection(person)}
                     />
                   </td>
                   <td class="mono" title={displayId(person)}>{truncateId(displayId(person))}</td>
@@ -423,9 +439,14 @@
         </div>
         <div class="table-footer">
           {m.admin_people_footer({
-            filtered: filteredPeople.length,
-            total: people.length,
+            filtered: matched,
+            total,
           })}
+          {#if nextCursor}
+            <button class="btn-link" disabled={loadingMore} onclick={() => loadPeople(true)}>
+              {m.admin_people_load_more()}
+            </button>
+          {/if}
         </div>
       {/if}
     {:else}

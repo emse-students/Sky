@@ -253,8 +253,10 @@ layout. `tests/untangle.test.ts` pins the count, the repair on drawings with cyc
 and the planarity verdicts (Petersen and a subdivided K3,3, which the edge count alone cannot
 refuse).
 
-`recalculatePositions()` (in `database.ts`) reads the graph, calls `layoutGraph`,
-writes `database/positions.json`, and records a `PositionsStatus`
+`recalculatePositions()` (in `database.ts`) reads the graph, runs `layoutGraph` ON A WORKER THREAD
+(`positions-worker.ts`, never on the event loop: see [performance.md](performance.md)), writes
+`database/positions.json` (temp file, then rename: a reader sees the old or the new file, never half)
+and records a `PositionsStatus`
 (`ok, at, positioned, total, error`) retrievable via `getPositionsStatus()`. It
 rejects with a detailed error rather than failing silently, because the map only
 shows positioned nodes. It is triggered:
@@ -262,6 +264,12 @@ shows positioned nodes. It is triggered:
 - in the background after any graph edit (`POST /api/relationships`);
 - when a new account record is created at login;
 - on demand from the admin dashboard (`POST /api/admin/positions/recalc`).
+
+Requests are single-flight and coalesced (`coalescer.ts`): one run in flight, a burst of writes joins
+ONE more run that reads the graph when it starts, so the last write is always in the last run. Each
+family's drawing is cached in the worker by its signature (people + links), so a write redraws only
+the family it touches; the packing of the whole sky is rerun (about 0.35 s at 1900 people). Reads keep
+serving the last complete `positions.json` meanwhile.
 
 The frontend additionally scatters any node still missing from `positions.json`,
 so a lagging or failed recompute never hides a star (see

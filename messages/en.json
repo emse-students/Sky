@@ -166,6 +166,7 @@
   "admin_people_make_admin": "Make admin",
   "admin_people_unlink": "Unlink account",
   "admin_people_footer": "{filtered} / {total} users",
+  "admin_people_load_more": "Load more",
   "admin_people_new_profile": "New profile",
   "admin_people_edit_title": "Editing: {id}",
   "admin_people_id_label": "ID (unique identifier)",

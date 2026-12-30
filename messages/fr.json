@@ -166,6 +166,7 @@
   "admin_people_make_admin": "Promouvoir admin",
   "admin_people_unlink": "Délier le compte",
   "admin_people_footer": "{filtered} / {total} utilisateurs",
+  "admin_people_load_more": "Charger la suite",
   "admin_people_new_profile": "Nouveau profil",
   "admin_people_edit_title": "Édition : {id}",
   "admin_people_id_label": "ID (identifiant unique)",

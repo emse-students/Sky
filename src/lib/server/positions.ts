@@ -28,6 +28,24 @@ export interface Point {
   y: number;
 }
 
+/** Families already drawn, by signature (see `layoutGraph`). Owned by the caller, one per process. */
+export type FamilyCache = Map<string, Family>;
+
+/**
+ * What a family's drawing depends on: its people in discovery order and its links, endpoints
+ * sorted. Equal signatures give an equal drawing because the layout is deterministic.
+ */
+function familySignature(graph: Graph, comp: string[]): string {
+  const links: string[] = [];
+  for (const n of comp) {
+    for (const nb of graph.neighbors(n)) {
+      if (n < nb) links.push(`${n}>${nb}`);
+    }
+  }
+  links.sort();
+  return `${comp.join('\u0000')}\u0001${links.join('\u0000')}`;
+}
+
 /** Desired distance between two linked stars after normalization. */
 const TARGET_EDGE_LENGTH = 180;
 
@@ -35,7 +53,11 @@ const TARGET_EDGE_LENGTH = 180;
  * Compute a position for every node. `edges` are undirected pairs; unknown
  * endpoints and self-loops are ignored. Returns an empty map for an empty graph.
  */
-export function layoutGraph(nodeIds: string[], edges: [string, string][]): Record<string, Point> {
+export function layoutGraph(
+  nodeIds: string[],
+  edges: [string, string][],
+  cache?: FamilyCache
+): Record<string, Point> {
   const graph = new Graph({
     type: 'undirected',
     multi: false,
@@ -63,7 +85,27 @@ export function layoutGraph(nodeIds: string[], edges: [string, string][]): Recor
   const connected = components.filter((c) => c.length >= 2);
   const isolated = components.filter((c) => c.length === 1).map((c) => c[0]);
 
-  const laidOut = connected.map((comp) => layoutComponent(graph, comp));
+  // Each family is laid out on its own and the result depends on ITS nodes and links only (the
+  // component's first node is its smallest id, the node list being id-ordered), so a family whose
+  // signature is unchanged keeps its drawing: only the packing below sees the whole sky. A run
+  // keeps the families it just met and forgets the others, so the cache never outgrows the sky.
+  const kept: FamilyCache = new Map();
+  let reused = 0;
+  const laidOut = connected.map((comp) => {
+    const signature = familySignature(graph, comp);
+    const known = cache?.get(signature);
+    if (known) reused += 1;
+    const family = known ?? layoutComponent(graph, comp);
+    kept.set(signature, family);
+    return family;
+  });
+  if (cache) {
+    cache.clear();
+    for (const [k, v] of kept) cache.set(k, v);
+    console.debug(
+      `[Positions] ${connected.length} families, reused ${reused} (cache holds ${cache.size})`
+    );
+  }
 
   const { positions, near } = packFamilies(laidOut);
   return { ...positions, ...sowLoneStars(isolated, positions, near) };
