@@ -182,4 +182,13 @@ describe('layoutGraph family cache', () => {
     expect(kept.length).toBe(1); // the six-person family survived; x-y-z grew
     expect(cache.size).toBe(2); // and the stale entry was forgotten
   });
+
+  it('is byte-identical to a cold run when a link is deleted and re-added reversed', () => {
+    const cache = new Map();
+    layoutGraph(NODE_IDS, EDGES, cache);
+    // ['d','e'] deleted, then re-added the other way round and last: new direction, new order.
+    const changed: [string, string][] = [...EDGES.filter(([a]) => a !== 'd'), ['e', 'd']];
+    const warm = layoutGraph(NODE_IDS, changed, cache);
+    expect(warm).toEqual(layoutGraph(NODE_IDS, changed));
+  });
 });

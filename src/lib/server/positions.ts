@@ -32,18 +32,15 @@ export interface Point {
 export type FamilyCache = Map<string, Family>;
 
 /**
- * What a family's drawing depends on: its people in discovery order and its links, endpoints
- * sorted. Equal signatures give an equal drawing because the layout is deterministic.
+ * What a family's drawing depends on, in full: its people in discovery order and ITS links exactly
+ * as they were fed to the graph - same order, same direction. ForceAtlas2 and the rescale read
+ * `graph.neighbors` (insertion order), and a reversed or reordered link changes that order, hence
+ * (in floating point) the drawing. Equal signatures therefore give a byte-identical drawing, so a
+ * cache hit is provably the cold run's answer. A cosmetic difference (a link re-added reversed)
+ * only costs a redraw, never a wrong drawing.
  */
-function familySignature(graph: Graph, comp: string[]): string {
-  const links: string[] = [];
-  for (const n of comp) {
-    for (const nb of graph.neighbors(n)) {
-      if (n < nb) links.push(`${n}>${nb}`);
-    }
-  }
-  links.sort();
-  return `${comp.join('\u0000')}\u0001${links.join('\u0000')}`;
+function familySignature(comp: string[], links: [string, string][]): string {
+  return `${comp.join('\u0000')}\u0001${links.map(([a, b]) => `${a}>${b}`).join('\u0000')}`;
 }
 
 /** Desired distance between two linked stars after normalization. */
@@ -68,12 +65,15 @@ export function layoutGraph(
       graph.addNode(id);
     }
   }
+  /** The links the graph actually took, in the order and direction it took them. */
+  const accepted: [string, string][] = [];
   for (const [a, b] of edges) {
     if (a === b || !graph.hasNode(a) || !graph.hasNode(b)) {
       continue;
     }
     if (!graph.hasEdge(a, b)) {
       graph.addUndirectedEdge(a, b);
+      accepted.push([a, b]);
     }
   }
 
@@ -91,8 +91,12 @@ export function layoutGraph(
   // keeps the families it just met and forgets the others, so the cache never outgrows the sky.
   const kept: FamilyCache = new Map();
   let reused = 0;
-  const laidOut = connected.map((comp) => {
-    const signature = familySignature(graph, comp);
+  const familyOf = new Map<string, number>();
+  connected.forEach((comp, i) => comp.forEach((n) => familyOf.set(n, i)));
+  const linksOf: [string, string][][] = connected.map(() => []);
+  for (const link of accepted) linksOf[familyOf.get(link[0])!].push(link);
+  const laidOut = connected.map((comp, i) => {
+    const signature = familySignature(comp, linksOf[i]);
     const known = cache?.get(signature);
     if (known) reused += 1;
     const family = known ?? layoutComponent(graph, comp);

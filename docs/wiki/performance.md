@@ -34,7 +34,16 @@ How:
   serve the last complete file until the new one lands (the scatter fallback in the frontend covers a
   person not yet in it).
 
-**Left, a product choice (reversible, NOT taken):** the O(n^2) repulsion makes the big family's own
+- Failure: a run that fails (layout error, worker lost by error, exit, OOM kill or an unreadable
+  message) rejects, is logged at error, and every other request still gets its own run - the
+  coalescer is never stuck. A lost worker is respawned by the next request. `positions.json` stays at
+  the last good layout until the next successful run, which the next write triggers (the admin
+  "recompute" button forces one).
+- The cache signature is the family's people in discovery order plus ITS links in the order and
+  direction fed to the graph, so a hit is provably the cold run's output (a reversed re-added link
+  only costs a redraw).
+
+**Decision (owner, 2026-12-30): the exact layout is kept.** Left, a product choice (reversible, NOT taken):** the O(n^2) repulsion makes the big family's own
 redraw ~7 s of CPU (plus `untangle`). `barnesHutOptimize: true` would cut it by an order of
 magnitude but it is an approximation: EVERY star would move once. Parked as a question for the owner.
 

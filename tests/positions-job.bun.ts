@@ -90,3 +90,26 @@ describe('recalculatePositions', () => {
     expect(database.getPositionsStatus()?.ok).toBe(true);
   });
 });
+
+describe('a worker that dies', () => {
+  it('rejects the run in flight, and the next request runs on a respawned worker', async () => {
+    const ids = Array.from({ length: 400 }, (_, i) => `w${String(i).padStart(3, '0')}`);
+    const edges = ids.slice(1).map((id, i) => [ids[Math.floor(i / 2)], id] as [string, string]);
+    const lost: string[] = [];
+    const realError = console.error;
+    console.error = (...args: unknown[]) => lost.push(String(args[0]));
+    try {
+      const doomed = runner.layoutOffThread(ids, edges);
+      const first = runner.currentLayoutWorker()!;
+      first.terminate(); // dies with no error event, mid-run
+      await expect(doomed).rejects.toThrow('layout worker lost');
+      expect(lost.some((l) => l.includes('Layout worker lost'))).toBe(true);
+      expect(runner.currentLayoutWorker()).toBeNull();
+    } finally {
+      console.error = realError;
+    }
+    const again = await runner.layoutOffThread(['x', 'y'], [['x', 'y']]);
+    expect(Object.keys(again).sort()).toEqual(['x', 'y']);
+    expect(runner.currentLayoutWorker()).not.toBeNull();
+  });
+});

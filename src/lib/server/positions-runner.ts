@@ -28,6 +28,24 @@ function failAll(reason: Error): void {
   pending.clear();
 }
 
+/**
+ * Fail every run in flight and forget `w`, so the next request spawns a fresh worker. Reached from
+ * every way a worker can end: an error event, a close/exit with no error (OOM kill, `process.exit`),
+ * a message that cannot be deserialised. Logged at error: a run lost this way is never silent.
+ */
+function retire(w: Worker, why: string): void {
+  console.error(
+    `[Positions] Layout worker lost (${why}); ${pending.size} run(s) failed, respawning on next request`
+  );
+  if (worker === w) worker = null;
+  failAll(new Error(`layout worker lost: ${why}`));
+  try {
+    w.terminate();
+  } catch (e) {
+    console.error('[Positions] terminating the lost worker failed:', e);
+  }
+}
+
 function spawn(): Worker {
   const w = new Worker(workerPath());
   w.onmessage = (event: MessageEvent<LayoutResponse>) => {
@@ -38,12 +56,13 @@ function spawn(): Worker {
     if ('error' in msg) p.reject(new Error(msg.error));
     else p.resolve(msg.positions);
   };
-  w.onerror = (event: ErrorEvent) => {
-    console.error(`[Positions] Worker crashed: ${event.message}`);
-    failAll(new Error(`layout worker crashed: ${event.message}`));
-    if (worker === w) worker = null;
-    w.terminate();
-  };
+  w.onerror = (event: ErrorEvent) => retire(w, `error: ${event.message}`);
+  w.onmessageerror = () => retire(w, 'unreadable message');
+  // Bun's worker emits `close` when the thread ends for any reason; after `stopLayoutWorker` the
+  // worker is already forgotten (`worker !== w`) and `pending` is empty, so this is a no-op then.
+  w.addEventListener('close', () => {
+    if (worker === w) retire(w, 'exited');
+  });
   return w;
 }
 
@@ -53,16 +72,29 @@ export function layoutOffThread(
   edges: [string, string][]
 ): Promise<Record<string, Point>> {
   worker ??= spawn();
+  const w = worker;
   const id = nextId++;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
-    worker!.postMessage({ id, nodeIds, edges } satisfies LayoutRequest);
+    try {
+      w.postMessage({ id, nodeIds, edges } satisfies LayoutRequest);
+    } catch (e) {
+      pending.delete(id);
+      retire(w, `postMessage failed: ${e instanceof Error ? e.message : String(e)}`);
+      reject(e instanceof Error ? e : new Error(String(e)));
+    }
   });
+}
+
+/** The live worker, or null. Exposed so a test can kill it mid-run. */
+export function currentLayoutWorker(): Worker | null {
+  return worker;
 }
 
 /** Stop the worker (tests, shutdown). A later call spawns a fresh one. */
 export function stopLayoutWorker(): void {
-  failAll(new Error('layout worker stopped'));
-  worker?.terminate();
+  const w = worker;
   worker = null;
+  failAll(new Error('layout worker stopped'));
+  w?.terminate();
 }
