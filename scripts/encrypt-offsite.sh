@@ -43,6 +43,13 @@ ensure_gpg_image() {
 check_recipient_file() {
   local f="$1"
   log "check_recipient_file: $f"
+  case "$f" in
+    /*) ;;
+    *)
+      log "ERROR BACKUP_GPG_RECIPIENT_FILE doit etre un chemin absolu (recu : '$f'): copie offsite refusee"
+      return 1
+      ;;
+  esac
   if [ -z "$f" ] || [ ! -s "$f" ]; then
     log "ERROR cle publique de sauvegarde absente ou vide ($f): copie offsite refusee"
     return 1
@@ -66,7 +73,7 @@ encrypt_for_offsite() {
   check_recipient_file "$BACKUP_GPG_RECIPIENT_FILE" || return 1
   ensure_gpg_image || return 1
   home="$(mktemp -d "${TMPDIR:-/tmp}/sky-gpg.XXXXXX")"
-  docker run --rm -i --user "$(id -u):$(id -g)" \
+  docker run --rm -i --network none --read-only --tmpfs /tmp --user "$(id -u):$(id -g)" \
     -v "$home":/gnupg -v "$BACKUP_GPG_RECIPIENT_FILE":/recipient.pub:ro \
     "$BACKUP_GPG_IMAGE" --homedir /gnupg --batch --no-tty --recipient-file /recipient.pub \
     --encrypt --compress-algo none < "$src" > "$dest" || rc=$?
@@ -101,10 +108,10 @@ decrypt_offsite() {
   fi
   local mounts=(-v "$home":/gnupg -v "$RESTORE_GPG_KEY_FILE":/key:ro)
   [ -z "${RESTORE_GPG_PASSPHRASE_FILE:-}" ] || mounts+=(-v "$RESTORE_GPG_PASSPHRASE_FILE":/passphrase:ro)
-  docker run --rm --user "$(id -u):$(id -g)" "${mounts[@]}" "$BACKUP_GPG_IMAGE" \
+  docker run --rm --network none --read-only --tmpfs /tmp --user "$(id -u):$(id -g)" "${mounts[@]}" "$BACKUP_GPG_IMAGE" \
     --homedir /gnupg --batch --no-tty "${pass[@]}" --import /key >/dev/null 2>&1 || rc=$?
   if [ "$rc" -eq 0 ]; then
-    docker run --rm -i --user "$(id -u):$(id -g)" "${mounts[@]}" "$BACKUP_GPG_IMAGE" \
+    docker run --rm -i --network none --read-only --tmpfs /tmp --user "$(id -u):$(id -g)" "${mounts[@]}" "$BACKUP_GPG_IMAGE" \
       --homedir /gnupg --batch --no-tty "${pass[@]}" --decrypt < "$src" > "$dest" || rc=$?
   fi
   rm -rf "$home"

@@ -65,6 +65,7 @@ echo "docker $*" >>"$FAKE_LOG"
 case "$1" in
   ps) exit 0 ;;
   rm) exit 0 ;;
+  compose) exit 0 ;;
   build) exit 0 ;;
   inspect)
     [ "${FAKE_NO_CONTAINER:-}" = 1 ] && exit 1
@@ -97,7 +98,12 @@ case "$1" in
       done
       exec bun "${args[@]}"
     fi
-    # The gpg container: stdin -> a fake armored message, or a failure, or a gzip stream.
+    # The gpg container. Import: accepted. Decrypt: the fake armor read back. Encrypt: it must have
+    # been asked to --encrypt to a --recipient-file, and (always) with no network.
+    [[ " $* " == *" --network none "* ]] || { echo "gpg container with a network" >&2; exit 4; }
+    if [[ " $* " == *" --import "* ]]; then exit 0; fi
+    if [[ " $* " == *" --decrypt "* ]]; then sed '1d;$d' | base64 -d; exit $?; fi
+    [[ " $* " == *" --encrypt "* && " $* " == *" --recipient-file "* ]] || { echo "gpg not asked to encrypt to a recipient file" >&2; exit 3; }
     case "${FAKE_GPG:-ok}" in
       fail) cat >/dev/null; exit 2 ;;
       gzip) cat | gzip -c; exit 0 ;;
@@ -170,6 +176,39 @@ if [ -z "$(find "$bdir" -name '*.gpg')" ]; then rc_=0; else rc_=1; fi; check 'a 
 bdir="$work/b-gzip"; mkdir -p "$bdir"; rm -f "$FAKE_MIRROR"/*
 out=$(FAKE_GPG=gzip run_backup "$bdir" "$pubkey"); rc=$?
 if [ "$rc" -ne 0 ] && [ -z "$(ls "$FAKE_MIRROR")" ]; then rc_=0; else rc_=1; fi; check 'an "encryption" that produced a gzip stream is refused' "$rc_" "$out"
+
+bdir="$work/b-rsyncfail"; mkdir -p "$bdir"; rm -f "$FAKE_MIRROR"/*
+out=$(FAKE_RSYNC_STATUS=1 run_backup "$bdir" "$pubkey"); rc=$?
+if [ "$rc" -ne 0 ] && [ -z "$(find "$bdir" -name '*.gpg')" ]; then rc_=0; else rc_=1; fi; check 'a failed rsync fails the run and leaves no encrypted file behind' "$rc_" "$out"
+if [ -n "$(find "$bdir" -name 'sky-backup-*.tar.gz')" ]; then rc_=0; else rc_=1; fi; check 'a failed rsync still leaves the local archive' "$rc_"
+
+bdir="$work/b-relative"; mkdir -p "$bdir"; rm -f "$FAKE_MIRROR"/*
+out=$(run_backup "$bdir" "relative/key.pub"); rc=$?
+if [ "$rc" -ne 0 ] && [ -z "$(ls "$FAKE_MIRROR")" ]; then rc_=0; else rc_=1; fi; check 'a relative recipient path is refused and nothing is sent' "$rc_" "$out"
+echo "$out" | grep -q 'chemin absolu'; rc_=$?; check 'the relative-path refusal says why' "$rc_" "$out"
+
+bdir="$work/b-prune"; mkdir -p "$bdir"; : >"$bdir/sky-backup-19990101-000000.tar.gz.gpg"; touch -d '2000-01-01' "$bdir/sky-backup-19990101-000000.tar.gz.gpg"
+: >"$bdir/other-19990101.tar.gz.gpg"; touch -d '2000-01-01' "$bdir/other-19990101.tar.gz.gpg"
+out=$(run_backup "$bdir" "$pubkey"); rc=$?
+if [ ! -e "$bdir/sky-backup-19990101-000000.tar.gz.gpg" ] && [ -e "$bdir/other-19990101.tar.gz.gpg" ]; then rc_=0; else rc_=1; fi; check 'a stale .gpg left locally is pruned, a foreign file is not' "$rc_" "$out"
+
+# ================================================================================================
+echo "=== restore.sh opens an encrypted archive ==="
+rdir="$work/rs"; mkdir -p "$rdir/db"; make_archive "$rdir" "$work/good.db" '{"1":[0,0]}'
+plain="$rdir/sky-backup-20261231-044500.tar.gz"
+{ printf -- '-----BEGIN PGP MESSAGE-----\n'; base64 <"$plain"; printf -- '-----END PGP MESSAGE-----\n'; } >"$rdir/enc.tar.gz.gpg"
+run_restore() { # extra env via the caller; $1 archive
+  SKY_DIR="$rdir" DB_DIR="$rdir/db" BACKUP_DIR="$rdir" BACKUP_SSH_HOST='' BACKUP_ENV_FILE="$work/none.env" \
+    bash "$scripts/restore.sh" --yes --archive "$1" 2>&1
+}
+out=$(run_restore "$rdir/enc.tar.gz.gpg"); rc=$?
+check 'an encrypted archive without the private key is refused' "$([ "$rc" -ne 0 ] && echo 0 || echo 1)" "$out"
+if [ ! -e "$rdir/db/sky.db" ]; then rc_=0; else rc_=1; fi; check 'a refused decryption touches no database' "$rc_"
+out=$(RESTORE_GPG_KEY_FILE="$privkey" run_restore "$rdir/enc.tar.gz.gpg"); rc=$?
+check 'an encrypted archive with the private key restores' "$rc" "$out"
+cmp -s "$rdir/db/sky.db" "$work/good.db"; rc_=$?; check 'the restored sky.db is the one that was archived' "$rc_"
+if [ -s "$rdir/db/positions.json" ]; then rc_=0; else rc_=1; fi; check 'positions.json is restored too' "$rc_"
+if [ -z "$(find "$rdir" -maxdepth 1 -name '*.tar.gz' ! -name 'sky-backup-*')" ]; then rc_=0; else rc_=1; fi; check 'the decrypted copy is not left beside the encrypted one' "$rc_"
 
 # ================================================================================================
 echo "=== the nightly restore test ==="

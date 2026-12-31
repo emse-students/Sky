@@ -94,7 +94,7 @@ tar czf "$ARCHIVE_PATH" -C "$STAGE" .
 log "Archive written ($(du -h "$ARCHIVE_PATH" | cut -f1))"
 
 # -- 3. Local retention -------------------------------------------------------
-find "$BACKUP_DIR" -maxdepth 1 -name 'sky-backup-*.tar.gz' -type f \
+find "$BACKUP_DIR" -maxdepth 1 \( -name 'sky-backup-*.tar.gz' -o -name 'sky-backup-*.tar.gz.gpg' \) -type f \
   -mtime "+${BACKUP_RETENTION_DAYS}" -print -delete || true
 
 # -- 4. Offsite mirror --------------------------------------------------------

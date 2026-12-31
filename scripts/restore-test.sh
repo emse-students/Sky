@@ -170,7 +170,7 @@ main() {
 
   local positions=absent
   if [ -e "$WORK/positions.json" ]; then
-    docker run --rm --pull=never --network none --read-only --user "$(id -u):$(id -g)" \
+    docker run --rm --pull=never --network none --read-only --tmpfs /tmp --user "$(id -u):$(id -g)" \
       -v "$WORK":/restore:ro --entrypoint bun "$image" \
       -e 'JSON.parse(require("fs").readFileSync("/restore/positions.json","utf8"))' >/dev/null 2>&1 ||
       fail_run "positions.json in the archive is not valid JSON"
