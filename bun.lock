@@ -6,7 +6,7 @@
       "name": "sky-sveltekit",
       "dependencies": {
         "@fontsource/orbitron": "^6.0.0",
-        "@fontsource/space-grotesk": "^5.3.1",
+        "@fontsource/space-grotesk": "^6.0.1",
         "@humanspeak/svelte-markdown": "^2.5.1",
         "@lucide/svelte": "^1.96.0",
         "graphology": "^0.26.0",
@@ -81,7 +81,7 @@
 
     "@fontsource/orbitron": ["@fontsource/orbitron@6.0.0", "", {}, "sha512-qoNugjQwOriIAuvUVwBblw3xaxKCUHbLDGVVubLgc284pJxye74LJDR8dZ6tnIV2jSMDtTUhFT4zDlU37GHizg=="],
 
-    "@fontsource/space-grotesk": ["@fontsource/space-grotesk@5.3.1", "", {}, "sha512-z5zh+8Ik923J2wJy51NxiDVcGEV5PAkYCXKJ4PMle6m6A6p4nIYKdTcN+MWxxRvsQG25/8Cg3FzY7gn0V9Xsnw=="],
+    "@fontsource/space-grotesk": ["@fontsource/space-grotesk@6.0.1", "", {}, "sha512-wnAy4EByT3+hvfRbGhoFWUJqwiypadw+KqMK6OBS/qz+NhKRYKG5zIiEzCHrCsADFgDN9tQuk75Y9CB0Pqws1A=="],
 
     "@humanspeak/memory-cache": ["@humanspeak/memory-cache@1.2.0", "", {}, "sha512-im7GIIpgjdD6Fx68xCeiXw3XiDv30/WMRAaodMm+ep0ptYfEUd0cdNeTAylHGIRTJIeByKFHdTmPjAktyDM/JQ=="],
 
