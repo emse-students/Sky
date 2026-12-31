@@ -31,14 +31,18 @@ fail() { printf '[sky-backup] ERROR %s\n' "$*" >&2; exit 1; }
 # shellcheck source=scripts/backup-config.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backup-config.sh"
 load_backup_config
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/encrypt-offsite.sh
+. "$SCRIPT_DIR/encrypt-offsite.sh"
 
 docker inspect "$SKY_CONTAINER" >/dev/null 2>&1 || fail "container ${SKY_CONTAINER} not found"
 
 TIMESTAMP="$(date '+%Y%m%d-%H%M%S')"
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/sky-backup.XXXXXX")"
 ARCHIVE_PATH="${BACKUP_DIR}/sky-backup-${TIMESTAMP}.tar.gz"
+OFFSITE_FILE="${ARCHIVE_PATH}.gpg"
 SNAPSHOT_PREFIX="/tmp/sky-backup-${TIMESTAMP}"
-trap 'rm -rf "$STAGE"; docker exec "$SKY_CONTAINER" sh -c "rm -f ${SNAPSHOT_PREFIX}-*" >/dev/null 2>&1 || true' EXIT
+trap 'rm -rf "$STAGE" "$OFFSITE_FILE"; docker exec "$SKY_CONTAINER" sh -c "rm -f ${SNAPSHOT_PREFIX}-*" >/dev/null 2>&1 || true' EXIT
 
 mkdir -p "$BACKUP_DIR"
 log "Starting backup -> $ARCHIVE_PATH"
@@ -90,18 +94,26 @@ tar czf "$ARCHIVE_PATH" -C "$STAGE" .
 log "Archive written ($(du -h "$ARCHIVE_PATH" | cut -f1))"
 
 # -- 3. Local retention -------------------------------------------------------
-find "$BACKUP_DIR" -maxdepth 1 -name 'sky-backup-*.tar.gz' -type f \
+find "$BACKUP_DIR" -maxdepth 1 \( -name 'sky-backup-*.tar.gz' -o -name 'sky-backup-*.tar.gz.gpg' \) -type f \
   -mtime "+${BACKUP_RETENTION_DAYS}" -print -delete || true
 
 # -- 4. Offsite mirror --------------------------------------------------------
 if [ -n "$BACKUP_SSH_HOST" ]; then
+  # ENCRYPTED BEFORE IT LEAVES THE HOST (owner, 2026-12-24), to a PUBLIC key: the host can encrypt
+  # and cannot decrypt. NEVER a plain fallback: no usable key means no offsite copy and a failed run,
+  # the local archive being already written. The mirror holds `.tar.gz.gpg` only.
+  log "Encrypting the archive for the offsite copy (public key ${BACKUP_GPG_RECIPIENT_FILE})..."
+  encrypt_for_offsite "$ARCHIVE_PATH" "$OFFSITE_FILE" \
+    || fail "encryption failed - the local archive is written, the mirror is not"
   log "Sending offsite to ${BACKUP_SSH_HOST}:${BACKUP_SSH_PATH}..."
-  rsync -a --partial -e "ssh ${SSH_OPTS[*]}" "$ARCHIVE_PATH" "${BACKUP_SSH_HOST}:${BACKUP_SSH_PATH}/" \
+  rsync -a --partial -e "ssh ${SSH_OPTS[*]}" "$OFFSITE_FILE" "${BACKUP_SSH_HOST}:${BACKUP_SSH_PATH}/" \
     || fail "offsite copy failed - the local archive is written, the mirror is not"
+  rm -f "$OFFSITE_FILE"
   # The path and the retention are LOCAL settings, meant to reach the remote shell expanded.
+  # The pattern also covers the plain archives an earlier version left on the mirror, so they age out.
   # shellcheck disable=SC2029
   ssh "${SSH_OPTS[@]}" "$BACKUP_SSH_HOST" \
-    "find '$BACKUP_SSH_PATH' -maxdepth 1 -name 'sky-backup-*.tar.gz' -type f -mtime +${BACKUP_RETENTION_DAYS} -delete" \
+    "find '$BACKUP_SSH_PATH' -maxdepth 1 \( -name 'sky-backup-*.tar.gz' -o -name 'sky-backup-*.tar.gz.gpg' \) -type f -mtime +${BACKUP_RETENTION_DAYS} -delete" \
     || log "WARN offsite purge incomplete"
   log "Offsite copy succeeded"
 else

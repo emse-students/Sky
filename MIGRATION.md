@@ -75,6 +75,16 @@ The deploy user (the runner's) needs a key authorized for the backup account on 
 as the deploy user, that a non-interactive `ssh -o BatchMode=yes` to that account can write in
 that directory before relying on the cron line below.
 
+## 3b. The Offsite Encryption Key
+
+The offsite archive is encrypted to a PUBLIC key, so the mirror holds no readable copy. Create the
+key pair OFF the server (the owner's machine), keep the private half there, and publish only the
+public half as the repository VARIABLE `BACKUP_GPG_RECIPIENT_PUB` (armored text; a variable, not a
+secret). The deploy writes it to `~/.config/sky/backup-recipient.pub` of the deploy user, or set
+`BACKUP_GPG_RECIPIENT_FILE` (an absolute path) on the cron line. Without a usable public key
+`backup.sh` refuses the offsite copy and fails; it never sends a plain one. Restoring from the mirror
+needs the private half as a file for the length of the restore (`RESTORE_GPG_KEY_FILE`).
+
 ## 4. First Deployment
 
 Publish a release: `release.yml` calls `deploy.yml`, which builds the image, pushes it to GHCR,
@@ -99,6 +109,14 @@ under its retention.
 45 4 * * * BACKUP_DIR=<backup-dir> <deploy-dir>/scripts/backup.sh >> <backup-dir>/backup.log 2>&1
 ```
 
+The nightly restore test runs after the archive (05:00, before the daily report that reads its
+verdict, `sky-restore-test.result` beside the archives); the host's scratch image is the one the Sky
+container runs, so nothing is pulled:
+
+```cron
+0 5 * * * BACKUP_DIR=<backup-dir> <deploy-dir>/scripts/restore-test.sh >> <backup-dir>/restore-test.log 2>&1
+```
+
 ## Checklist
 
 - [ ] Docker + compose, self-hosted runner (docker group)
@@ -106,5 +124,5 @@ under its retention.
 - [ ] SSH deploy user -> the backup account for the offsite mirror, and the cron line above
 - [ ] Green CD (image + deployment)
 - [ ] Databases restored
-- [ ] Backup cron installed
+- [ ] Backup cron installed, the `BACKUP_GPG_RECIPIENT_PUB` variable set, and the restore-test cron line
 - [ ] Reverse proxy / DNS / TLS to port 3001

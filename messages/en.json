@@ -267,7 +267,7 @@
   "privacy_data_links": "Godparent and adoption links between named people, and the clubs entered, if any.",
   "privacy_data_sessions": "A login session, kept for 7 days, to keep you signed in.",
   "privacy_data_photo": "Your photo is not stored by Sky: it is shown from MiGallery.",
-  "privacy_data_backups": "Database backups, kept for 14 days and copied to a second school machine.",
+  "privacy_data_backups": "Database backups, kept for 14 days and copied, encrypted, to a second school machine.",
   "privacy_why_h": "Why",
   "privacy_why_p": "To let you sign in (performance of the service you use: your account), and to show the map of students and their godparent links (the association's legitimate interest: keeping this tradition alive between students). Identity data comes from MiConnect when you sign in.",
   "privacy_noaccount_h": "If you have no account",

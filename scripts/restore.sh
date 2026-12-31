@@ -9,7 +9,8 @@
 # DESTRUCTIVE: replaces database/sky.db and positions.json. Requires --yes. Each
 # file it replaces is kept beside it as <name>.before-restore-<timestamp>. Where the archive comes from is always NAMED on the
 # command line - it never falls back from local to offsite, because a restore that silently took
-# an older copy from elsewhere is one nobody can reason about afterwards.
+# an older copy from elsewhere is one nobody can reason about afterwards. The offsite archive is
+# encrypted: --offsite needs RESTORE_GPG_KEY_FILE (the off-host private key, a file).
 #
 set -euo pipefail
 
@@ -26,6 +27,9 @@ fail() { printf '[sky-restore] ERROR %s\n' "$*" >&2; exit 1; }
 # shellcheck source=scripts/backup-config.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backup-config.sh"
 load_backup_config
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=scripts/encrypt-offsite.sh
+. "$SCRIPT_DIR/encrypt-offsite.sh"
 
 CONFIRM=no SOURCE=local ARCHIVE=""
 while [ $# -gt 0 ]; do
@@ -50,13 +54,25 @@ case "$SOURCE" in
     ;;
   offsite)
     # shellcheck disable=SC2029
-    latest="$(ssh "${SSH_OPTS[@]}" "$BACKUP_SSH_HOST" "find '$BACKUP_SSH_PATH' -maxdepth 1 -name 'sky-backup-*.tar.gz' -type f | sort | tail -1")"
+    latest="$(ssh "${SSH_OPTS[@]}" "$BACKUP_SSH_HOST" "find '$BACKUP_SSH_PATH' -maxdepth 1 \\( -name 'sky-backup-*.tar.gz' -o -name 'sky-backup-*.tar.gz.gpg' \\) -type f | sort | tail -1")"
     [ -n "$latest" ] || fail "no archive on ${BACKUP_SSH_HOST}:${BACKUP_SSH_PATH}"
     rsync -a -e "ssh ${SSH_OPTS[*]}" "${BACKUP_SSH_HOST}:${latest}" "$STAGE/"
     ARCHIVE="$STAGE/$(basename "$latest")"
     ;;
   path)
     [ -f "$ARCHIVE" ] || fail "--archive needs an existing file, got '${ARCHIVE}'"
+    ;;
+esac
+# The mirror holds ENCRYPTED archives since 2026-12-31 (and --archive may name one); the private key is off the host and is
+# handed over as a FILE for the length of the restore (RESTORE_GPG_KEY_FILE, optionally
+# RESTORE_GPG_PASSPHRASE_FILE). An older plain archive still on the mirror is used as it is.
+case "$ARCHIVE" in
+  *.gpg)
+    log "Decrypting $ARCHIVE (private key from RESTORE_GPG_KEY_FILE)"
+    # The plain copy lands in the stage (removed on exit), never beside the encrypted one.
+    PLAIN="$STAGE/$(basename "${ARCHIVE%.gpg}")"
+    decrypt_offsite "$ARCHIVE" "$PLAIN" || fail "cannot decrypt the archive"
+    ARCHIVE="$PLAIN"
     ;;
 esac
 log "Restoring from $ARCHIVE"
