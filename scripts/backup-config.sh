@@ -33,6 +33,11 @@ load_backup_config() {
     done <"$BACKUP_ENV_FILE"
   fi
 
+  # THE PUBLIC KEY THE OFFSITE COPY IS ENCRYPTED TO (encrypt-offsite.sh): a path, never key material.
+  # The deploy writes it from the repository variable BACKUP_GPG_RECIPIENT_PUB; the default is under
+  # the deploy account's home, and an absolute BACKUP_GPG_RECIPIENT_FILE in the environment wins.
+  BACKUP_GPG_RECIPIENT_FILE="${BACKUP_GPG_RECIPIENT_FILE:-${HOME:?HOME is not set}/.config/sky/backup-recipient.pub}"
+
   local where="export it, or deploy (which writes ${BACKUP_ENV_FILE} from the BACKUP_* repository secrets)"
   [ -n "${BACKUP_DIR:-}" ] || fail "BACKUP_DIR is not set: ${where}"
   [ -n "${BACKUP_SSH_HOST+x}" ] \

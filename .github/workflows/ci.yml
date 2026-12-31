@@ -87,6 +87,13 @@ jobs:
         with:
           bun-version-file: '.bun-version'
 
+      # THE BACKUP'S TWO DECISIONS, ASSERTED ON BOTH SIDES: the offsite copy is encrypted and NEVER
+      # falls back to plain, and the nightly restore test refuses an archive that does not restore.
+      # `docker`, `rsync` and `ssh` are fakes; the database check is the real one, so this step
+      # needs bun and sits after its setup.
+      - name: Test the backup encryption and the restore test
+        run: bash .github/scripts/tests/backup.test.sh
+
       # `--frozen-lockfile`: CI must fail on a lockfile the manifest no longer justifies, not
       # silently resolve a new one.
       - name: Install dependencies

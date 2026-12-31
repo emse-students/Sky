@@ -19,14 +19,14 @@ public so people WITHOUT an account can read it, and `noindex` like every page b
 
 ## Inventory
 
-| Data                                                                                         | Where               | Kept                                    | Why                     |
-| -------------------------------------------------------------------------------------------- | ------------------- | --------------------------------------- | ----------------------- |
-| first/last name, promo (`level`), formation, `auth_sub` (MiConnect id), `role`, `last_login` | `people`            | while the map exists, or until erasure  | the account and the map |
-| godparent / adoption links between named people                                              | `relationships`     | same                                    | the map                 |
-| clubs                                                                                        | `associations`      | same                                    | the map, if used        |
-| login session                                                                                | `sessions`          | 7 days                                  | stay signed in          |
-| identity awaiting a link choice                                                              | `pending_links`     | 15 minutes                              | disambiguation screen   |
-| database backups                                                                             | `scripts/backup.sh` | 14 days, mirrored to a second school VM | recovery                |
+| Data                                                                                         | Where               | Kept                                              | Why                     |
+| -------------------------------------------------------------------------------------------- | ------------------- | ------------------------------------------------- | ----------------------- |
+| first/last name, promo (`level`), formation, `auth_sub` (MiConnect id), `role`, `last_login` | `people`            | while the map exists, or until erasure            | the account and the map |
+| godparent / adoption links between named people                                              | `relationships`     | same                                              | the map                 |
+| clubs                                                                                        | `associations`      | same                                              | the map, if used        |
+| login session                                                                                | `sessions`          | 7 days                                            | stay signed in          |
+| identity awaiting a link choice                                                              | `pending_links`     | 15 minutes                                        | disambiguation screen   |
+| database backups                                                                             | `scripts/backup.sh` | 14 days, mirrored encrypted to a second school VM | recovery                |
 
 **People without an account exist**: a student creates a placeholder record (name, promo) to link
 their own godparent or godchild. These people never agreed to anything, which is why the notice says

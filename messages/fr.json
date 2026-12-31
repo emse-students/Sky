@@ -267,7 +267,7 @@
   "privacy_data_links": "Les liens de parrainage et d'adoption entre personnes nommées, et les associations renseignées s'il y en a.",
   "privacy_data_sessions": "Une session de connexion, conservée 7 jours, pour te garder connecté.",
   "privacy_data_photo": "Ta photo n'est pas stockée par Sky : elle est affichée depuis MiGallery.",
-  "privacy_data_backups": "Des sauvegardes de la base, gardées 14 jours et copiées sur une seconde machine de l'école.",
+  "privacy_data_backups": "Des sauvegardes de la base, gardées 14 jours et copiées, chiffrées, sur une seconde machine de l'école.",
   "privacy_why_h": "Pourquoi",
   "privacy_why_p": "Pour te permettre de te connecter (exécution du service que tu utilises : ton compte), et pour afficher la carte des étudiants et de leurs liens de parrainage (intérêt légitime de l'association : faire vivre cette tradition entre étudiants). Les données d'identité viennent de MiConnect quand tu te connectes.",
   "privacy_noaccount_h": "Si tu n'as pas de compte",

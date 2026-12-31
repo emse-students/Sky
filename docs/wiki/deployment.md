@@ -96,10 +96,41 @@ The archive carries **two** files, and `sky.db` alone is NOT the whole state: `s
 relationships, sessions - a restore signs nobody out) and `positions.json` (the star map's layout,
 recomputed on a mutation, never at start).
 
+**The offsite copy is encrypted (2026-12-31)**, the design of Canari's backup (owner, 2026-12-03,
+2026-12-24): `backup.sh` encrypts the archive with gpg to a PUBLIC key before the rsync, so the mirror
+holds `sky-backup-<timestamp>.tar.gz.gpg` only. The host holds the public half
+(`BACKUP_GPG_RECIPIENT_FILE`, written by the deploy from the repository variable
+`BACKUP_GPG_RECIPIENT_PUB`, default `~/.config/sky/backup-recipient.pub`); the private half is held off
+the host by the owner and is needed only to restore. It can encrypt and cannot decrypt, so a stolen
+mirror or a stolen host gives no readable archive of the past nights. There is NEVER a plain fallback:
+a missing, empty, private or malformed key stops the offsite copy and fails the run (the local archive
+is already written, and stays plain: it is the fast restore). gpg runs in a container built from
+`scripts/Dockerfile.gpg` (alpine + gnupg), so nothing is installed on the host. The database password
+equivalents stay on the server (the same decision).
+
 `scripts/restore.sh --yes` restores the newest local archive; `--offsite` takes the newest one on
 the mirror and `--archive <path>` a given one. The source is always named on the command line:
-it never falls back from local to offsite on its own. The cron line is in
+it never falls back from local to offsite on its own. An encrypted archive (`--offsite`, or
+`--archive` naming a `.gpg`) is decrypted into the scratch stage with the off-host private key, handed
+over as a FILE for the length of the restore: `RESTORE_GPG_KEY_FILE` (and
+`RESTORE_GPG_PASSPHRASE_FILE` when it has one), deleted afterwards. The cron lines are in
 [MIGRATION.md](../../MIGRATION.md).
+
+### The nightly restore test
+
+`scripts/restore-test.sh` (cron, after the archive) opens the newest LOCAL archive in a throwaway
+container made from the image Sky runs (never pulled; no network; read-only root; removed on every
+exit path) and runs the application's own `scripts/check-db-integrity.js` on the restored `sky.db`:
+every table and column the code reads, the `rebuild_v1_done` mark without which `rebuild-db.js` would
+empty the base at the next start, no duplicate or self link, `PRAGMA integrity_check`. Then the
+sentinel (`people` is not empty) and, when the archive has one, that `positions.json` parses. A
+truncated tar or gzip fails earlier. It never touches the live database or container.
+
+The verdict is `sky-restore-test.result` beside the archives, in the format of Canari's
+`restore-test.result` (`epoch`, `archive`, `status=ok|failed`, `detail`; atomic, written on failure
+too), so Canari's daily `backup-report.sh` can read it. The encrypted copy is not opened by the test
+(its key is off the host on purpose); it tests the archive the copy is made from, before encryption.
+Tests: `.github/scripts/tests/backup.test.sh` (fake docker, rsync and ssh; the real check script).
 
 ### The history was rewritten on 2026-09-27 - reclone rather than pull
 
