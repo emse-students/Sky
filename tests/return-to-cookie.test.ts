@@ -144,6 +144,21 @@ describe('/auth/callback', () => {
     expect(c.deleted).toContain(RETURN_TO_COOKIE);
   });
 
+  it('uses the state and nonce cookies once, whatever the outcome', async () => {
+    const both = { __oidc_state: 'st', __oidc_nonce: 'n' };
+    for (const [initial, claims] of [
+      [both, mocks.claims],
+      [both, new Error('idp down')],
+      [{ ...both, __oidc_state: 'other' }, mocks.claims],
+    ] as const) {
+      mocks.claims = claims;
+      const c = jar(initial);
+      await thrown(() => callback(callbackEvent(c)));
+      expect(c.values.has('__oidc_state')).toBe(false);
+      expect(c.values.has('__oidc_nonce')).toBe(false);
+    }
+  });
+
   it('keeps the cookie for /auth/link, which still needs it', async () => {
     mocks.resolution = { kind: 'choice', candidates: [{}] };
     const c = jar({ ...base, [RETURN_TO_COOKIE]: '/tree' });

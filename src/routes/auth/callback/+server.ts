@@ -29,6 +29,12 @@ async function signIn({ cookies, url }: Parameters<RequestHandler>[0]): Promise<
   const code = url.searchParams.get('code');
   const state = url.searchParams.get('state');
 
+  // State and nonce are SINGLE USE: read once and deleted here, before any failure path.
+  const expectedState = cookies.get(STATE_COOKIE_NAME);
+  const expectedNonce = cookies.get(NONCE_COOKIE_NAME) ?? '';
+  cookies.delete(STATE_COOKIE_NAME, { path: '/' });
+  cookies.delete(NONCE_COOKIE_NAME, { path: '/' });
+
   if (!code) {
     console.error('[CALLBACK] Authorization code missing');
     throw error(400, m.api_oidc_code_missing());
@@ -37,7 +43,7 @@ async function signIn({ cookies, url }: Parameters<RequestHandler>[0]): Promise<
     console.error('[CALLBACK] State parameter missing');
     throw error(400, m.api_oidc_state_missing());
   }
-  if (state !== cookies.get(STATE_COOKIE_NAME)) {
+  if (state !== expectedState) {
     console.error('[CALLBACK] Invalid state');
     throw error(400, m.api_oidc_state_invalid());
   }
@@ -45,14 +51,11 @@ async function signIn({ cookies, url }: Parameters<RequestHandler>[0]): Promise<
   try {
     const callbackUrl = new URL('/auth/callback', url.origin).toString();
     // The nonce the login sent: an ID token issued for another flow is refused.
-    const claims = await completeOIDCFlow(code, callbackUrl, cookies.get(NONCE_COOKIE_NAME) ?? '');
+    const claims = await completeOIDCFlow(code, callbackUrl, expectedNonce);
     if (!claims) {
       console.error('[CALLBACK] OIDC flow failed');
       throw error(500, m.api_auth_failed());
     }
-
-    cookies.delete(STATE_COOKIE_NAME, { path: '/' });
-    cookies.delete(NONCE_COOKIE_NAME, { path: '/' });
 
     // Role source of truth: the database. The SKY_ADMIN_SUBS env only bootstraps;
     // an admin promoted in the DB is never demoted at login.

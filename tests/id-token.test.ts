@@ -94,6 +94,10 @@ describe('verifyIdToken', () => {
     expect(await check(await sign())).toMatchObject({ sub: 'sub-1' });
   });
 
+  it('accepts a token expired by less than the clock tolerance', async () => {
+    expect(await check(await sign({ exp: '-30s' }))).not.toBeNull();
+  });
+
   it('refuses a signature by another key', async () => {
     const other = await generateKeyPair('RS256');
     expect(await check(await sign({ key: other.privateKey }))).toBeNull();
@@ -103,7 +107,7 @@ describe('verifyIdToken', () => {
     expect(await check(await sign({ iss: 'https://evil.test/' }))).toBeNull();
     expect(await check(await sign({ aud: 'another-client' }))).toBeNull();
     expect(await check(await sign({ nonce: 'theirs' }))).toBeNull();
-    expect(await check(await sign({ exp: '-1m' }))).toBeNull();
+    expect(await check(await sign({ exp: '-2m' }))).toBeNull();
     expect(await check(await sign({ nonce: '' }), { nonce: '' })).toBeNull();
   });
 
