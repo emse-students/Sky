@@ -84,15 +84,15 @@ export function frameStar(personId: string, instant = false): boolean {
   const driver = get(sky3dDriver);
   if (driver) {
     const framed = driver.frameStar(personId, view, instant);
-    console.debug('[mapActions] frame', personId, framed ? '' : '(not in the sky)');
+    console.debug('[mapActions] frame', framed ? '' : '(not in the sky)');
     return framed;
   }
   if (!view) {
-    console.debug('[mapActions] frameStar: no position for', personId);
+    console.debug('[mapActions] frameStar: no position for the star');
     return false;
   }
   // The map is not up yet: it starts from this view.
-  console.debug('[mapActions] frame before the map is up', personId, view);
+  console.debug('[mapActions] frame before the map is up', view);
   cameraStore.jumpTo(view);
   return true;
 }

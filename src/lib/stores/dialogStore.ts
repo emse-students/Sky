@@ -32,7 +32,7 @@ export const activeDialog = writable<DialogRequest | null>(null);
  * window instead of a browser dialog.
  */
 export function confirmDialog(message: string, options: DialogOptions = {}): Promise<boolean> {
-  console.debug('[Dialog] confirm:', message);
+  console.debug('[Dialog] confirm opened');
   return new Promise((resolve) => {
     activeDialog.set({ kind: 'confirm', message, ...options, resolve });
   });
@@ -43,7 +43,7 @@ export function confirmDialog(message: string, options: DialogOptions = {}): Pro
  * replacement for the native `alert()`; resolves once dismissed.
  */
 export function alertDialog(message: string, options: DialogOptions = {}): Promise<void> {
-  console.debug('[Dialog] alert:', message);
+  console.debug('[Dialog] alert opened');
   return new Promise((resolve) => {
     activeDialog.set({
       kind: 'alert',

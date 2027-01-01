@@ -58,7 +58,18 @@ included, logs an error and the sign-in fails: there is no unverified path. The 
 must then name the same `sub` as the verified token, or the sign-in fails the same way. The key set is cached
 per process and refetched when a token names an unknown key. Tests: `tests/id-token.test.ts`.
 
-### Claim handling
+### What a sign-in writes to the logs
+
+No log line carries a full `sub`, a name, an email, a promo or a formation (owner decision of
+2027-01-01). An account is named by the first 8 characters of its `sub` (`subRef`), and the role or
+the outcome: `[OIDC] Profile resolved: sub=...`, `[CALLBACK] Session opened for sub=... (role=...)`,
+`[CALLBACK] Access denied (non-ICM): sub=... role=...`. A fiche id may be built from the name
+(`prenom.nom`), so `subRef` and `ficheRef` print a prefix of an opaque value only and `named`
+otherwise. A branch that catches anything adds the message with ids, URLs and emails replaced
+(`errorDetail`). A failure
+names its step with the HTTP status and OAuth `error` code, or the error's name (`errorLabel`):
+never a response body. The helpers are in `src/lib/server/log-ref.ts`; `tests/sign-in-logs.test.ts`
+runs the callback and fails if a personal value reaches a line.
 
 This Authentik instance exposes the first/last name as custom camelCase claims
 `firstName`/`lastName` (as Canari reads them); the standard `given_name`/
