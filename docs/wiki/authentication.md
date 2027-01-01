@@ -54,7 +54,8 @@ Authentik that holds the socket open gives them nothing to act on at all.
 the discovery document of the issuer, `<base>/application/o/sky/.well-known/openid-configuration`
 (whose own `issuer` must be that one), then `iss`, `aud` (the client id), `exp`, `RS256` only, and
 the `nonce` of this browser's flow (the `__oidc_nonce` cookie). Any failure, an unreachable provider
-included, logs an error and the sign-in fails: there is no unverified path. The key set is cached
+included, logs an error and the sign-in fails: there is no unverified path. The `/userinfo/` answer
+must then name the same `sub` as the verified token, or the sign-in fails the same way. The key set is cached
 per process and refetched when a token names an unknown key. Tests: `tests/id-token.test.ts`.
 
 ### Claim handling

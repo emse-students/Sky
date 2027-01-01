@@ -197,6 +197,12 @@ export async function completeOIDCFlow(
     return null;
   }
 
+  // userinfo must describe the subject of the VERIFIED token (OIDC Core 5.3.2). Neither is logged.
+  if (profile.sub !== idClaims.sub) {
+    console.error('[OIDC] userinfo REFUSED, sign-in aborted: its sub is not the ID token one');
+    return null;
+  }
+
   // Some claims (promo/formation) may live only in the id_token (verified above).
   // This instance provides firstName/lastName (camelCase); given_name/family_name
   // as a fallback (may hold the full name -> avoid when possible). If either is

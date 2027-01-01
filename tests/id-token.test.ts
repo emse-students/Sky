@@ -21,6 +21,7 @@ let privateJwk: JWK;
 let publicJwk: JWK;
 let tokenToServe = '';
 let userinfoCalls = 0;
+let userinfoSub = 'sub-1';
 
 beforeAll(async () => {
   const pair = await generateKeyPair('RS256', { extractable: true });
@@ -44,7 +45,7 @@ beforeAll(async () => {
       reply({ access_token: 'at', id_token: tokenToServe, token_type: 'Bearer', expires_in: 60 });
     } else if (req.url === '/application/o/userinfo/') {
       userinfoCalls++;
-      reply({ sub: 'sub-1', firstName: 'Ada', lastName: 'Lovelace' });
+      reply({ sub: userinfoSub, firstName: 'Ada', lastName: 'Lovelace' });
     } else {
       res.statusCode = 404;
       res.end();
@@ -140,5 +141,15 @@ describe('completeOIDCFlow', () => {
     tokenToServe = await sign();
     expect(await run('another-flow')).toBeNull();
     expect(userinfoCalls).toBe(before);
+  });
+
+  it('refuses a userinfo answer about another subject than the verified token', async () => {
+    tokenToServe = await sign();
+    userinfoSub = 'somebody-else';
+    try {
+      expect(await run()).toBeNull();
+    } finally {
+      userinfoSub = 'sub-1';
+    }
   });
 });
