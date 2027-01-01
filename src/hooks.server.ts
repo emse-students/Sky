@@ -8,7 +8,7 @@ import { m } from '#lib/paraglide/messages.js';
 import { isIndexable, NOINDEX_HEADER } from '#lib/seo.js';
 import { applySecurityHeaders } from '#lib/server/security-headers.js';
 import { admits } from '#lib/server/admission.js';
-import { stepUpRequired, stepUpResponse } from '#lib/server/handoff/step-up.js';
+import { logStepUpRefusal, stepUpRequired, stepUpResponse } from '#lib/server/handoff/step-up.js';
 
 /**
  * adapter-bun drains in-flight requests on SIGTERM/SIGINT, emits `sveltekit:shutdown` and then
@@ -159,9 +159,7 @@ const stepUpHandler: Handle = async ({ event, resolve }) => {
   if (
     stepUpRequired(event.request.method, event.url.pathname, event.locals.user?.viaHandoff === true)
   ) {
-    console.info(
-      `[STEP-UP] Refused ${event.request.method} ${event.route.id ?? 'unmatched'}: a session opened from Canari needs a MiConnect sign-in to change anything`
-    );
+    logStepUpRefusal(event.request.method, event.route.id);
     return stepUpResponse(event.request);
   }
   return resolve(event);

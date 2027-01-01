@@ -41,6 +41,13 @@ export function stepUpRequired(method: string, pathname: string, viaHandoff: boo
   return viaHandoff && STATE_CHANGING.has(method.toUpperCase()) && !STEP_UP_EXEMPT.has(pathname);
 }
 
+/** The refusal's line: the route id, never the path, which may name a person. */
+export function logStepUpRefusal(method: string, routeId: string | null): void {
+  console.info(
+    `[STEP-UP] Refused ${method} ${routeId ?? 'unmatched'}: a session opened from Canari needs a MiConnect sign-in to change anything`
+  );
+}
+
 /**
  * The page a refused write came from: the Referer when it is on this origin (a form action posts to
  * `page?/action`, a fetch to an API route, neither of which is somewhere to return to), else null.

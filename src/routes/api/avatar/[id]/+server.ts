@@ -2,7 +2,7 @@ import type { RequestHandler } from './$types';
 import { getPersonById, getPersonAuthSub } from '#lib/server/database.js';
 import { getPersonInitials } from '#lib/utils/format.js';
 import { OUTBOUND_BUDGET_MS } from '#lib/server/outbound.js';
-import { errorLabel, ficheRef } from '#lib/server/log-ref.js';
+import { errorDetail, ficheRef } from '#lib/server/log-ref.js';
 import {
   initialsFromId,
   placeholderSvg,
@@ -51,7 +51,7 @@ export const GET: RequestHandler = async ({ params }) => {
       } catch (error) {
         console.error(
           `[Avatar API] MiGallery unreachable within ${OUTBOUND_BUDGET_MS}ms (${MIGALLERY_API_URL}):`,
-          error instanceof Error ? `${error.name} ${error.message}` : error
+          errorDetail(error, sub, id)
         );
       }
     }
@@ -95,8 +95,10 @@ export const GET: RequestHandler = async ({ params }) => {
           // Fallback: extract from ID format (prenom.nom)
           initials = initialsFromId(id);
         }
-      } catch {
-        // Double fallback
+      } catch (e) {
+        console.warn(
+          `[Avatar API] initials lookup failed for ${ficheRef(id)}, using the id: ${errorDetail(e, id)}`
+        );
         initials = initialsFromId(id);
       }
       const svg = placeholderSvg(initials);
@@ -126,7 +128,9 @@ export const GET: RequestHandler = async ({ params }) => {
       },
     });
   } catch (error) {
-    console.error(`[Avatar API] Error fetching avatar for ${ficheRef(id)}: ${errorLabel(error)}`);
+    console.error(
+      `[Avatar API] Error fetching avatar for ${ficheRef(id)}: ${errorDetail(error, id)}`
+    );
     return new Response(null, { status: 500 });
   }
 };

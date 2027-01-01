@@ -64,9 +64,11 @@ No log line carries a full `sub`, a name, an email, a promo or a formation (owne
 2027-01-01). An account is named by the first 8 characters of its `sub` (`subRef`), and the role or
 the outcome: `[OIDC] Profile resolved: sub=...`, `[CALLBACK] Session opened for sub=... (role=...)`,
 `[CALLBACK] Access denied (non-ICM): sub=... role=...`. A fiche id may be built from the name
-(`prenom.nom`), so `ficheRef` prints a prefix of an opaque id only and `named` otherwise. A failure
+(`prenom.nom`), so `subRef` and `ficheRef` print a prefix of an opaque value only and `named`
+otherwise. A branch that catches anything adds the message with ids, URLs and emails replaced
+(`errorDetail`). A failure
 names its step with the HTTP status and OAuth `error` code, or the error's name (`errorLabel`):
-never a response body. Both helpers are in `src/lib/server/log-ref.ts`; `tests/sign-in-logs.test.ts`
+never a response body. The helpers are in `src/lib/server/log-ref.ts`; `tests/sign-in-logs.test.ts`
 runs the callback and fails if a personal value reaches a line.
 
 This Authentik instance exposes the first/last name as custom camelCase claims

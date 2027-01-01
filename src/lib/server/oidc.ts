@@ -11,7 +11,7 @@
 
 import { formatFirstName, formatLastName } from '#lib/utils/format.js';
 import { verifyIdToken } from './id-token';
-import { errorLabel, subRef } from './log-ref';
+import { errorDetail, errorLabel, subRef } from './log-ref';
 import { OUTBOUND_BUDGET_MS } from './outbound';
 
 /** Response of Authentik's /token/ endpoint. */
@@ -135,7 +135,7 @@ async function exchangeCodeForTokens(code: string, redirectUri: string): Promise
     }
     return (await response.json()) as OidcToken;
   } catch (e) {
-    console.error(`[OIDC] Error during code exchange: ${errorLabel(e)}`);
+    console.error(`[OIDC] Error during code exchange: ${errorDetail(e)}`);
     return null;
   }
 }
@@ -155,7 +155,7 @@ async function fetchUserProfile(accessToken: string): Promise<OidcProfile | null
     }
     return (await response.json()) as OidcProfile;
   } catch (e) {
-    console.error(`[OIDC] Profile fetch failed: ${errorLabel(e)}`);
+    console.error(`[OIDC] Profile fetch failed: ${errorDetail(e)}`);
     return null;
   }
 }

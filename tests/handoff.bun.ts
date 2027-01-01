@@ -31,6 +31,8 @@ type Redeem = typeof import('../src/lib/server/handoff/redeem');
 type Verify = typeof import('../src/lib/server/handoff/handoff-verify');
 type Session = typeof import('#lib/server/session.js');
 
+import { LOG_LEVELS, logLine } from './helpers/log-capture';
+
 const vectors = JSON.parse(
   fs.readFileSync(path.join(import.meta.dir, 'fixtures', 'handoff-token.cases.json'), 'utf8')
 ) as {
@@ -95,9 +97,9 @@ beforeAll(async () => {
   redeem = await import('../src/lib/server/handoff/redeem');
   verify = await import('../src/lib/server/handoff/handoff-verify');
   session = await import('#lib/server/session.js');
-  for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+  for (const level of LOG_LEVELS) {
     spyOn(console, level).mockImplementation((...args: unknown[]) => {
-      logged.push(args.map(String).join(' '));
+      logged.push(logLine(args));
     });
   }
 });

@@ -346,7 +346,12 @@
       starPositioned: !!profileId && !!$graphStore.positions[profileId],
       selectedId: $selectedPersonId,
     });
-    console.debug('[Home] landing:', decision);
+    // Never the decision itself: `own-star` carries the account's id, which may be a name.
+    console.debug(
+      '[Home] landing:',
+      decision.kind,
+      decision.kind === 'keep' ? decision.reason : ''
+    );
     if (decision.kind !== 'own-star') return;
     frameStar(decision.id, true);
     selectStar(decision.id);

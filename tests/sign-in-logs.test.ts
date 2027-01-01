@@ -28,7 +28,8 @@ vi.mock('#lib/server/admission.js', () => ({
 }));
 
 import { GET as callback } from '../src/routes/auth/callback/+server';
-import { ficheRef } from '#lib/server/log-ref.js';
+import { ficheRef, subRef } from '#lib/server/log-ref.js';
+import { LOG_LEVELS, leaks, logLine } from './helpers/log-capture';
 
 const SUB = '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0';
 const PERSONAL = [SUB.slice(0, 9), 'Zorglub', 'Quentine', 'prenom.nom', '2031', 'Secretformation'];
@@ -39,6 +40,7 @@ let signingKey: CryptoKey;
 let publicJwk: JWK;
 let idToken = '';
 let userinfoStatus = 200;
+let tokenStatus = 200;
 const lines: string[] = [];
 
 beforeAll(async () => {
@@ -61,6 +63,9 @@ beforeAll(async () => {
       reply({ issuer: `${origin}/application/o/sky/`, jwks_uri: `${origin}/jwks` });
     } else if (req.url === '/jwks') {
       reply({ keys: [publicJwk] });
+    } else if (req.url === '/application/o/token/' && tokenStatus !== 200) {
+      res.statusCode = tokenStatus;
+      reply({ error: 'invalid_grant', error_description: claims });
     } else if (req.url === '/application/o/token/') {
       reply({ access_token: 'at', id_token: idToken, token_type: 'Bearer', expires_in: 60 });
     } else {
@@ -76,9 +81,9 @@ beforeAll(async () => {
   vi.stubEnv('MICONNECT_BASE_URL', origin);
   vi.stubEnv('MICONNECT_CLIENT_ID', 'client');
   vi.stubEnv('MICONNECT_CLIENT_SECRET', 'secret');
-  for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) {
+  for (const level of LOG_LEVELS) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
-      lines.push(args.map(String).join(' '));
+      lines.push(logLine(args));
     });
   }
 });
@@ -94,6 +99,7 @@ afterEach(() => {
   mocks.admitted = true;
   mocks.resolution = { kind: 'linked', personId: 'prenom.nom', created: false };
   userinfoStatus = 200;
+  tokenStatus = 200;
 });
 
 /** Runs the callback and returns what it logged, asserting none of it is personal. */
@@ -120,11 +126,8 @@ async function signInLines(): Promise<string> {
       url: new URL('https://sky.example/auth/callback?code=c&state=st'),
     } as never)
   ).rejects.toBeDefined();
-  const out = lines.join('\n');
-  for (const secret of PERSONAL) {
-    expect(out).not.toContain(secret);
-  }
-  return out;
+  expect(leaks(lines, PERSONAL)).toEqual([]);
+  return lines.join('\n');
 }
 
 describe('the sign-in log lines', () => {
@@ -145,6 +148,21 @@ describe('the sign-in log lines', () => {
   it('says which step failed without the refusal body', async () => {
     userinfoStatus = 401;
     expect(await signInLines()).toContain('userinfo fetch failed: status=401 error=invalid_token');
+  });
+
+  it('says the token exchange was refused without the refusal body', async () => {
+    tokenStatus = 400;
+    expect(await signInLines()).toContain('Code exchange failed: status=400 error=invalid_grant');
+  });
+
+  it('catches a subject logged inside an object', () => {
+    console.log({ claims: { sub: SUB } });
+    expect(leaks(lines, PERSONAL)).toEqual([SUB.slice(0, 9)]);
+  });
+
+  it('never prints a subject that is not opaque', () => {
+    expect(subRef('quentine.zorglub@example.org')).toBe('named');
+    expect(subRef(SUB)).toBe(SUB.slice(0, 8));
   });
 
   it('never prints a fiche id built from a name', () => {

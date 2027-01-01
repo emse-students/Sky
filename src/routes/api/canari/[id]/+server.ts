@@ -2,7 +2,7 @@ import type { RequestHandler } from './$types';
 import { canariBaseUrl } from '#lib/server/canari-url.js';
 import { getPersonAuthSub } from '#lib/server/database.js';
 import { OUTBOUND_BUDGET_MS } from '#lib/server/outbound.js';
-import { errorLabel, subRef } from '#lib/server/log-ref.js';
+import { errorDetail, subRef } from '#lib/server/log-ref.js';
 import type { CanariProfile } from '#lib/types/graph.js';
 
 // Canari public URL and external-profile API key (server-side only).
@@ -61,7 +61,7 @@ export const GET: RequestHandler = async ({ params }) => {
     }));
     return Response.json({ linked: true, profile });
   } catch (e) {
-    console.error(`[Canari] profile fetch failed: ${errorLabel(e)}`);
+    console.error(`[Canari] profile fetch failed: ${errorDetail(e, sub, id)}`);
     return Response.json({ linked: true, error: 'network' });
   }
 };
