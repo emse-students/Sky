@@ -43,7 +43,7 @@ export const GET: RequestHandler = ({ cookies, url }) => {
     // here so nothing unsafe is stored, and again by the callback, which is what follows it.
     const returnTo = safeReturnTo(url.searchParams.get(RETURN_TO_PARAM));
     if (returnTo !== DEFAULT_RETURN_TO) {
-      console.debug(`[LOGIN] returning to ${returnTo} after sign-in`);
+      console.debug('[LOGIN] a return destination is kept for after sign-in');
       cookies.set(RETURN_TO_COOKIE, returnTo, cookieOpts);
     } else {
       cookies.delete(RETURN_TO_COOKIE, { path: '/' });

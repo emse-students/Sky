@@ -160,7 +160,7 @@ const stepUpHandler: Handle = async ({ event, resolve }) => {
     stepUpRequired(event.request.method, event.url.pathname, event.locals.user?.viaHandoff === true)
   ) {
     console.info(
-      `[STEP-UP] Refused ${event.request.method} ${event.url.pathname}: a session opened from Canari needs a MiConnect sign-in to change anything`
+      `[STEP-UP] Refused ${event.request.method} ${event.route.id ?? 'unmatched'}: a session opened from Canari needs a MiConnect sign-in to change anything`
     );
     return stepUpResponse(event.request);
   }

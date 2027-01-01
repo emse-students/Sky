@@ -2,6 +2,7 @@ import type { RequestHandler } from './$types';
 import { getPersonById, getPersonAuthSub } from '#lib/server/database.js';
 import { getPersonInitials } from '#lib/utils/format.js';
 import { OUTBOUND_BUDGET_MS } from '#lib/server/outbound.js';
+import { errorLabel, ficheRef } from '#lib/server/log-ref.js';
 import {
   initialsFromId,
   placeholderSvg,
@@ -125,7 +126,7 @@ export const GET: RequestHandler = async ({ params }) => {
       },
     });
   } catch (error) {
-    console.error(`[Avatar API] Error fetching avatar for ${id}:`, error);
+    console.error(`[Avatar API] Error fetching avatar for ${ficheRef(id)}: ${errorLabel(error)}`);
     return new Response(null, { status: 500 });
   }
 };

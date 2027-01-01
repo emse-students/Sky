@@ -6,6 +6,7 @@ import {
 } from '#lib/server/database.js';
 import { isValidPromo, MIN_PROMO } from '#lib/server/promo.js';
 import { requireAdmin } from '#lib/server/guards.js';
+import { ficheRef } from '#lib/server/log-ref.js';
 import type { RequestHandler } from '@sveltejs/kit';
 import { m } from '#lib/paraglide/messages.js';
 
@@ -72,7 +73,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     return Response.json({ success: true, survivorId: keepId });
   } catch (error) {
     if (error instanceof MergePersonNotFoundError) {
-      console.warn(`[Merge] Refused: fiche ${error.personId} does not exist`);
+      console.warn(`[Merge] Refused: fiche ${ficheRef(error.personId)} does not exist`);
       return Response.json({ error: 'Person not found' }, { status: 404 });
     }
     console.error('Merge failed:', error);

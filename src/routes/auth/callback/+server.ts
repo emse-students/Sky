@@ -11,6 +11,7 @@ import {
   type OidcIdentity,
 } from '#lib/server/database.js';
 import { openSignedInSession } from '#lib/server/session.js';
+import { subRef } from '#lib/server/log-ref.js';
 import { admits, roleAtSignIn } from '#lib/server/admission.js';
 import { PENDING_COOKIE_NAME } from '#lib/server/link.js';
 import { m } from '#lib/paraglide/messages.js';
@@ -63,9 +64,7 @@ async function signIn({ cookies, url }: Parameters<RequestHandler>[0]): Promise<
 
     // ICM gate (`#lib/server/admission.js`, the one decision the handoff and every request ask too).
     if (!admits(claims.formation, role)) {
-      console.warn(
-        `[CALLBACK] Access denied (non-ICM): sub=${claims.sub} formation=${claims.formation ?? 'null'}`
-      );
+      console.warn(`[CALLBACK] Access denied (non-ICM): sub=${subRef(claims.sub)} role=${role}`);
       throw redirect(302, '/unauthorized');
     }
 
@@ -93,7 +92,7 @@ async function signIn({ cookies, url }: Parameters<RequestHandler>[0]): Promise<
         httpOnly: true,
       });
       console.debug(
-        `[CALLBACK] ${resolution.candidates.length} candidates for ${claims.sub} -> /auth/link`
+        `[CALLBACK] ${resolution.candidates.length} candidates for sub=${subRef(claims.sub)} -> /auth/link`
       );
       throw redirect(302, '/auth/link');
     }
@@ -108,7 +107,7 @@ async function signIn({ cookies, url }: Parameters<RequestHandler>[0]): Promise<
     }
 
     openSignedInSession(cookies, resolution.personId);
-    console.debug(`[CALLBACK] Session opened for ${resolution.personId} (role=${role})`);
+    console.debug(`[CALLBACK] Session opened for sub=${subRef(claims.sub)} (role=${role})`);
     throw redirect(302, safeReturnTo(cookies.get(RETURN_TO_COOKIE)));
   } catch (e) {
     // Redirects (link choice, success, ICM gate) and error() are thrown as

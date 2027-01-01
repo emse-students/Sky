@@ -347,6 +347,9 @@ describe('the redemption', () => {
     const [, , signature] = token.split('.');
     expect(logged.length).toBeGreaterThan(0);
     for (const line of logged) expect(line.includes(signature)).toBe(false);
+    // A log names the account by the first 8 characters of its subject, never the whole of it.
+    for (const line of logged) expect(line.includes(SUB.slice(0, 9))).toBe(false);
+    expect(logged.some((line) => line.includes(`sub=${SUB.slice(0, 8)}`))).toBe(true);
   });
 });
 

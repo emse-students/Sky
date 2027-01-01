@@ -17,6 +17,7 @@
  */
 import { STEP_UP_CODE, STEP_UP_HEADER, stepUpLoginUrl } from '#lib/step-up.js';
 import { currentPath } from '#lib/return-to.js';
+import { errorLabel } from '#lib/server/log-ref.js';
 
 /** The methods that change state. GET, HEAD and OPTIONS never do here. */
 const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -56,7 +57,7 @@ export function refusedFrom(request: Request): string | null {
     }
     return currentPath(from);
   } catch (e) {
-    console.warn('[STEP-UP] unparsable referer ignored for the return path', e);
+    console.warn(`[STEP-UP] unparsable referer ignored for the return path: ${errorLabel(e)}`);
     return null;
   }
 }

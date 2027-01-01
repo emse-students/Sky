@@ -18,6 +18,7 @@ import {
 import { Coalescer } from '#lib/server/coalescer.js';
 import { ONBOARDING_DDL } from '#lib/server/onboarding-schema.js';
 import { layoutOffThread } from '#lib/server/positions-runner.js';
+import { ficheRef, subRef } from '#lib/server/log-ref.js';
 import { m } from '#lib/paraglide/messages.js';
 
 const DB_PATH = path.join(process.cwd(), 'database', 'sky.db');
@@ -1068,9 +1069,7 @@ export function resolveLogin(identity: OidcIdentity): LoginResolution {
   // confirmation instead of creating a duplicate.
   const fuzzy = findUnlinkedFuzzyByName(identity.lastName, identity.firstName);
   if (fuzzy.length > 0) {
-    console.debug(
-      `[Login] ${fuzzy.length} fuzzy candidate(s) for ${identity.sub} (${identity.lastName} ${identity.firstName})`
-    );
+    console.debug(`[Login] ${fuzzy.length} fuzzy candidate(s) for sub=${subRef(identity.sub)}`);
     return { kind: 'choice', candidates: fuzzy };
   }
 
@@ -1116,7 +1115,7 @@ export function getPersonRoleByAuthSub(authSub: string): string | null {
 
 /** Set a record's role (admin management; the database is the source of truth). */
 export function setPersonRole(id: string, role: 'user' | 'admin'): boolean {
-  console.debug(`[Admin] setPersonRole id=${id} role=${role}`);
+  console.debug(`[Admin] setPersonRole id=${ficheRef(id)} role=${role}`);
   return (
     getDatabase()
       .prepare('UPDATE people SET role = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
@@ -1130,7 +1129,7 @@ export function setPersonRole(id: string, role: 'user' | 'admin'): boolean {
  * the godparent links are kept.
  */
 export function unlinkPersonAuth(id: string): boolean {
-  console.debug(`[Admin] unlinkPersonAuth id=${id}`);
+  console.debug(`[Admin] unlinkPersonAuth id=${ficheRef(id)}`);
   const database = getDatabase();
   const tx = database.transaction(() => {
     database.prepare('DELETE FROM sessions WHERE person_id = ?').run(id);
@@ -1157,7 +1156,7 @@ export function relinkSelf(currentId: string, targetId: string, sessionToken: st
   if (currentId === targetId) {
     return false;
   }
-  console.debug(`[Account] relinkSelf ${currentId} -> ${targetId}`);
+  console.debug(`[Account] relinkSelf ${ficheRef(currentId)} -> ${ficheRef(targetId)}`);
   const database = getDatabase();
   return database.transaction(() => {
     const current = database
@@ -1887,7 +1886,9 @@ export function addParrainage(
   kind: RelationKind,
   acknowledged: readonly string[] = []
 ): void {
-  console.debug(`[Entourage] addParrainage source=${sourceId} target=${targetId} kind=${kind}`);
+  console.debug(
+    `[Entourage] addParrainage source=${ficheRef(sourceId)} target=${ficheRef(targetId)} kind=${kind}`
+  );
   if (!isRelationKind(kind)) {
     throw new RelationError('INVALID_KIND', m.rel_err_invalid_kind());
   }
@@ -2480,7 +2481,7 @@ export function createPlaceholderPerson(
   const nom = formatLastName(lastName);
   const prenom = formatFirstName(firstName);
   const id = generatePersonId(prenom, nom, level);
-  console.debug(`[Entourage] createPlaceholderPerson id=${id} by=${createdBy}`);
+  console.debug(`[Entourage] createPlaceholderPerson id=${ficheRef(id)} by=${ficheRef(createdBy)}`);
   getDatabase()
     .prepare(
       `INSERT INTO people (id, first_name, last_name, level, created_by)
@@ -2509,7 +2510,7 @@ export function createPlaceholderAndLink(
   acknowledged: readonly string[] = []
 ): string {
   console.debug(
-    `[Entourage] createPlaceholderAndLink center=${centerId} role=${role} kind=${kind}`
+    `[Entourage] createPlaceholderAndLink center=${ficheRef(centerId)} role=${role} kind=${kind}`
   );
   return getDatabase().transaction(() => {
     const id = createPlaceholderPerson(firstName, lastName, level, createdBy);

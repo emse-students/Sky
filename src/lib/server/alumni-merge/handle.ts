@@ -19,6 +19,7 @@
  */
 import type { JWTVerifyGetKey } from 'jose';
 import { applyAlumniMerge, recalculatePositions } from '#lib/server/database.js';
+import { subRef } from '#lib/server/log-ref.js';
 import { handoffTrust, HANDOFF_AUDIENCE, HANDOFF_TOKEN_MAX_LENGTH } from '../handoff/redeem.js';
 import { verifyAlumniMergeCall } from '../handoff/alumni-merge-verify.js';
 
@@ -26,11 +27,6 @@ import { verifyAlumniMergeCall } from '../handoff/alumni-merge-verify.js';
 export interface AlumniMergeAnswer {
   status: number;
   body: Record<string, unknown>;
-}
-
-/** A subject as a log line may show it. */
-function prefix(subject: string): string {
-  return subject.slice(0, 8);
 }
 
 /**
@@ -78,7 +74,7 @@ export async function handleAlumniMerge(input: {
   const claims = verified.claims;
   const { dup, jti, mode } = claims;
   const target = claims.mode === 'transfer' ? claims.target : null;
-  const tag = `jti=${jti} dup=${prefix(dup)} target=${target ? prefix(target) : 'none'} mode=${mode}`;
+  const tag = `jti=${jti} dup=${subRef(dup)} target=${target ? subRef(target) : 'none'} mode=${mode}`;
   if (dup === target) {
     console.error(`[ALUMNI_MERGE] refused ${tag} - the duplicate is the target`);
     return { status: 409, body: { code: 'ALUMNI_MERGE_SAME_SUBJECT' } };

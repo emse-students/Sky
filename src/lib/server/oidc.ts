@@ -11,6 +11,7 @@
 
 import { formatFirstName, formatLastName } from '#lib/utils/format.js';
 import { verifyIdToken } from './id-token';
+import { errorLabel, subRef } from './log-ref';
 import { OUTBOUND_BUDGET_MS } from './outbound';
 
 /** Response of Authentik's /token/ endpoint. */
@@ -95,6 +96,19 @@ function parsePromo(value: unknown): number | null {
   return null;
 }
 
+/** The OAuth `error` code of a refusal, the only part of its body a log may carry. */
+async function oauthError(response: Response): Promise<string> {
+  try {
+    const body = (await response.json()) as { error?: unknown };
+    return typeof body.error === 'string' && /^[a-z_]{1,64}$/.test(body.error)
+      ? body.error
+      : 'none';
+  } catch (e) {
+    console.debug(`[OIDC] The refusal body is not JSON: ${errorLabel(e)}`);
+    return 'none';
+  }
+}
+
 /** Exchanges the authorization code for tokens. */
 async function exchangeCodeForTokens(code: string, redirectUri: string): Promise<OidcToken | null> {
   try {
@@ -114,12 +128,14 @@ async function exchangeCodeForTokens(code: string, redirectUri: string): Promise
     });
 
     if (!response.ok) {
-      console.error('[OIDC] Code exchange failed:', response.status, await response.text());
+      console.error(
+        `[OIDC] Code exchange failed: status=${response.status} error=${await oauthError(response)}`
+      );
       return null;
     }
     return (await response.json()) as OidcToken;
   } catch (e) {
-    console.error('[OIDC] Error during code exchange:', e);
+    console.error(`[OIDC] Error during code exchange: ${errorLabel(e)}`);
     return null;
   }
 }
@@ -132,12 +148,14 @@ async function fetchUserProfile(accessToken: string): Promise<OidcProfile | null
       signal: AbortSignal.timeout(OUTBOUND_BUDGET_MS),
     });
     if (!response.ok) {
-      console.error('[OIDC] userinfo fetch failed:', response.status, await response.text());
+      console.error(
+        `[OIDC] userinfo fetch failed: status=${response.status} error=${await oauthError(response)}`
+      );
       return null;
     }
     return (await response.json()) as OidcProfile;
   } catch (e) {
-    console.error('[OIDC] Profile fetch failed:', e);
+    console.error(`[OIDC] Profile fetch failed: ${errorLabel(e)}`);
     return null;
   }
 }
@@ -228,9 +246,7 @@ export async function completeOIDCFlow(
   const promo = parsePromo(profile.promo ?? idClaims.promo);
   const formation = trimmedOrNull(profile.formation) ?? trimmedOrNull(idClaims.formation);
 
-  console.debug(
-    `[OIDC] Login: sub=${sub} lastName=${lastName} firstName=${firstName} promo=${promo ?? 'null'} formation=${formation ?? 'null'}`
-  );
+  console.debug(`[OIDC] Profile resolved: sub=${subRef(sub)}`);
 
   return {
     sub,

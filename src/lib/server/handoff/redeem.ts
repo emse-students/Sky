@@ -17,6 +17,7 @@
 import { createRemoteJWKSet, type JWTVerifyGetKey } from 'jose';
 import { getHandoffPerson, redeemHandoffToken } from '#lib/server/database.js';
 import { admits, roleAtSignIn } from '#lib/server/admission.js';
+import { subRef } from '#lib/server/log-ref.js';
 import {
   HANDOFF_LEEWAY_SECONDS,
   verifyHandoff,
@@ -195,9 +196,9 @@ export async function redeemHandoff(input: RedeemInput): Promise<Redemption> {
     return refuse(409, 'replayed', jti);
   }
   if (!result.session) {
-    console.info(`[HANDOFF] redeemed jti=${jti} sub=${sub} session=kept`);
+    console.info(`[HANDOFF] redeemed jti=${jti} sub=${subRef(sub)} session=kept`);
     return { status: 200, body: { outcome: 'ok', dest } };
   }
-  console.info(`[HANDOFF] redeemed jti=${jti} sub=${sub}`);
+  console.info(`[HANDOFF] redeemed jti=${jti} sub=${subRef(sub)}`);
   return { status: 200, body: { outcome: 'ok', dest }, session: result.session };
 }
