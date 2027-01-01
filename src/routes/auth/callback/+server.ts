@@ -44,7 +44,8 @@ async function signIn({ cookies, url }: Parameters<RequestHandler>[0]): Promise<
 
   try {
     const callbackUrl = new URL('/auth/callback', url.origin).toString();
-    const claims = await completeOIDCFlow(code, callbackUrl);
+    // The nonce the login sent: an ID token issued for another flow is refused.
+    const claims = await completeOIDCFlow(code, callbackUrl, cookies.get(NONCE_COOKIE_NAME) ?? '');
     if (!claims) {
       console.error('[CALLBACK] OIDC flow failed');
       throw error(500, m.api_auth_failed());

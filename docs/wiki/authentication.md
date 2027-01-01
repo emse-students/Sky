@@ -19,8 +19,8 @@ route handlers `auth/login` and `auth/callback` (orchestration).
 
 2. **Return** (`GET /auth/callback`, `auth/callback/+server.ts`):
    - Validate `code` and `state` (the latter against the `__oidc_state` cookie).
-   - `completeOIDCFlow(code, callbackUrl)` exchanges the code for tokens, calls
-     `/userinfo/`, and returns `OidcClaims`
+   - `completeOIDCFlow(code, callbackUrl, nonce)` exchanges the code for tokens,
+     [verifies the ID token](#the-id-token-is-verified), calls `/userinfo/`, and returns `OidcClaims`
      (`sub, firstName, lastName, promo, formation`).
    - Apply the **ICM gate** (below).
    - Resolve the identity to a `people` record (see
@@ -48,6 +48,15 @@ Both server-side calls (`/token/`, `/userinfo/`) carry the shared
 returns the user to the start, which they can act on; a login left hanging on an
 Authentik that holds the socket open gives them nothing to act on at all.
 
+### The ID token is verified
+
+`verifyIdToken` (`src/lib/server/id-token.ts`, jose) checks the signature against the JWKS named by
+the discovery document of the issuer, `<base>/application/o/sky/.well-known/openid-configuration`
+(whose own `issuer` must be that one), then `iss`, `aud` (the client id), `exp`, `RS256` only, and
+the `nonce` of this browser's flow (the `__oidc_nonce` cookie). Any failure, an unreachable provider
+included, logs an error and the sign-in fails: there is no unverified path. The key set is cached
+per process and refetched when a token names an unknown key. Tests: `tests/id-token.test.ts`.
+
 ### Claim handling
 
 This Authentik instance exposes the first/last name as custom camelCase claims
@@ -57,7 +66,7 @@ If either name is missing, `completeOIDCFlow` derives it from the `name` claim s
 a raw id is never shown in place of a name. Names are then canonicalized with
 `formatLastName` ("NOM" uppercase) and `formatFirstName` ("Prenom" capitalized).
 `promo` is parsed to an integer (stored as `people.level`); `promo`/`formation`
-may live only in the id_token, so both the userinfo profile and the decoded
+may live only in the id_token, so both the userinfo profile and the verified
 id_token are consulted.
 
 MiConnect is treated as the source of truth for identity on every login:

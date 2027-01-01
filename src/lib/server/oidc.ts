@@ -10,6 +10,7 @@
  */
 
 import { formatFirstName, formatLastName } from '#lib/utils/format.js';
+import { verifyIdToken } from './id-token';
 import { OUTBOUND_BUDGET_MS } from './outbound';
 
 /** Response of Authentik's /token/ endpoint. */
@@ -62,6 +63,13 @@ function getBaseUrl(): string {
   return (process.env.MICONNECT_BASE_URL || '').trim().replace(/\/+$/, '');
 }
 
+/** The Authentik application slug: it names the token issuer and its discovery document. */
+const APP_SLUG = 'sky';
+
+function getIssuerURL(): string {
+  return `${getBaseUrl()}/application/o/${APP_SLUG}/`;
+}
+
 /**
  * Origin of the configured identity provider. SvelteKit 3 refuses a redirect to another origin
  * unless it is allowlisted, and the allowlist must come from CONFIGURATION: deriving it from the
@@ -85,25 +93,6 @@ function parsePromo(value: unknown): number | null {
     return Number.isNaN(n) ? null : n;
   }
   return null;
-}
-
-/** Decodes a JWT payload (no signature verification, parsing only). */
-function decodeJWT(token: string): Record<string, unknown> | null {
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 3) {
-      return null;
-    }
-    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
-    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
-    const parsed: unknown = JSON.parse(atob(padded));
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, unknown>)
-      : null;
-  } catch (e) {
-    console.error('[OIDC] JWT decoding failed:', e);
-    return null;
-  }
 }
 
 /** Exchanges the authorization code for tokens. */
@@ -171,17 +160,28 @@ export function generateAuthorizationUrl(
 }
 
 /**
- * Runs the OIDC flow: code -> tokens -> profile. Returns the resolved identity
- * (claims). Class/formation are read from the userinfo profile, completed if
- * needed from the id_token claims. Returns null if any step fails.
+ * Runs the OIDC flow: code -> tokens -> ID token verification -> profile. Returns the resolved
+ * identity (claims). `expectedNonce` is the nonce this browser's flow sent. Class/formation are read
+ * from the userinfo profile, completed if needed from the id_token claims. Returns null if any step
+ * fails.
  */
 export async function completeOIDCFlow(
   code: string,
-  redirectUri: string
+  redirectUri: string,
+  expectedNonce: string
 ): Promise<OidcClaims | null> {
   const tokens = await exchangeCodeForTokens(code, redirectUri);
   if (!tokens) {
     console.error('[OIDC] Flow aborted at code exchange');
+    return null;
+  }
+
+  const idClaims = await verifyIdToken(tokens.id_token, {
+    issuer: getIssuerURL(),
+    clientId: process.env.MICONNECT_CLIENT_ID || '',
+    nonce: expectedNonce,
+  });
+  if (!idClaims) {
     return null;
   }
 
@@ -197,9 +197,7 @@ export async function completeOIDCFlow(
     return null;
   }
 
-  // Some claims (promo/formation) may live only in the id_token.
-  const idClaims = decodeJWT(tokens.id_token) || {};
-
+  // Some claims (promo/formation) may live only in the id_token (verified above).
   // This instance provides firstName/lastName (camelCase); given_name/family_name
   // as a fallback (may hold the full name -> avoid when possible). If either is
   // missing, derive from the `name` claim (full name) so a raw id is never shown
